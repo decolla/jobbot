@@ -147,3 +147,63 @@ def test_resume_for_english_job_falls_back_to_main_resume(project):
 def test_missing_english_resume_is_an_error(project):
     _edit_yaml(project / "config/profile.yaml", lambda d: d["documents"].update(resume_en="documents/nao-existe.pdf"))
     assert any("nao-existe.pdf" in e for e in _errors(project))
+
+
+def _write_local(project, text):
+    (project / "config" / "settings.local.yaml").write_text(text, encoding="utf-8")
+
+
+def test_local_settings_override_only_the_keys_they_name(project):
+    _write_local(project, "min_score: 75\nsources:\n  email_alerts:\n    enabled: true\ntracking:\n  email: true\n")
+    settings = load_settings(project)
+    assert settings.min_score == 75
+    assert settings.tracking.email is True and settings.tracking.lookback_days == 14
+    alerts = settings.sources["email_alerts"]
+    assert alerts.enabled is True and "jobalerts-noreply@linkedin.com" in alerts.senders
+    assert settings.sources["greenhouse"].enabled is True
+
+
+def test_local_settings_replace_lists_instead_of_merging(project):
+    _write_local(project, "sources:\n  greenhouse:\n    boards: [anthropic]\n")
+    assert load_settings(project).sources["greenhouse"].boards == ["anthropic"]
+
+
+def test_local_settings_errors_name_the_local_file(project):
+    _write_local(project, "modo: auto\n")
+    with pytest.raises(ConfigError, match="settings.local.yaml"):
+        load_settings(project)
+
+
+def test_invalid_local_settings_yaml_is_a_config_error(project):
+    _write_local(project, "mode: [dry-run\n")
+    with pytest.raises(ConfigError, match="settings.local.yaml"):
+        load_settings(project)
+
+
+def test_local_settings_must_be_a_mapping(project):
+    _write_local(project, "- mode: auto\n")
+    with pytest.raises(ConfigError, match="settings.local.yaml precisa ser um mapa"):
+        load_settings(project)
+
+
+@pytest.fixture
+def no_mail_env(monkeypatch):
+    for key in ("IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "NOTIFY_EMAIL_TO"):
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_email_reading_without_imap_credentials_is_flagged(project, no_mail_env):
+    _write_local(project, "tracking:\n  email: true\nsources:\n  email_alerts:\n    enabled: true\n")
+    assert any("IMAP" in w and ".env" in w for w in _warnings(project))
+
+
+def test_email_notification_without_smtp_credentials_is_flagged(project, no_mail_env):
+    _write_local(project, "notifications:\n  email: true\n")
+    assert any("SMTP" in w for w in _warnings(project))
+
+
+def test_email_features_with_credentials_are_not_flagged(project, no_mail_env):
+    _write_local(project, "tracking:\n  email: true\nnotifications:\n  email: true\n")
+    (project / ".env").write_text("IMAP_HOST=h\nIMAP_USER=u\nIMAP_PASSWORD=p\nSMTP_HOST=h\nSMTP_USER=u\n"
+                                  "SMTP_PASSWORD=p\nNOTIFY_EMAIL_TO=eu@x.io\n", encoding="utf-8")
+    assert not any("IMAP" in w or "SMTP" in w for w in _warnings(project))

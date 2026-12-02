@@ -195,18 +195,39 @@ def load_env(root: Path | None = None) -> dict[str, str]:
     return {**values, **os.environ}
 
 
-def _load_yaml_model(path: Path, model: type[BaseModel]):
+def _read_yaml(path: Path) -> dict:
     if not path.exists():
         raise ConfigError(f"{path.name} não encontrado em {path.parent}")
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path.name} não é um YAML válido: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path.name} precisa ser um mapa de chaves e valores")
+    return data
+
+
+def _validate(data: dict, model: type[BaseModel], name: str):
     try:
         return model.model_validate(data)
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
-        raise ConfigError(f"{path.name}: {problems}") from exc
+        raise ConfigError(f"{name}: {problems}") from exc
+
+
+def _load_yaml_model(path: Path, model: type[BaseModel]):
+    return _validate(_read_yaml(path), model, path.name)
+
+
+def deep_merge(base: dict, override: dict) -> dict:
+    """Mapas são combinados chave a chave; listas e valores simples do override substituem os da base."""
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def load_profile(root: Path | None = None) -> Profile:
@@ -214,7 +235,13 @@ def load_profile(root: Path | None = None) -> Profile:
 
 
 def load_settings(root: Path | None = None) -> Settings:
-    return _load_yaml_model((root or project_root()) / "config" / "settings.yaml", Settings)
+    """settings.yaml (padrão, no git) com settings.local.yaml (suas preferências, fora do git) por cima."""
+    config = (root or project_root()) / "config"
+    data, name = _read_yaml(config / "settings.yaml"), "settings.yaml"
+    local = config / "settings.local.yaml"
+    if local.exists():
+        data, name = deep_merge(data, _read_yaml(local)), "settings.yaml + settings.local.yaml"
+    return _validate(data, Settings, name)
 
 
 # Acentos que o pypdf extrai soltos de PDFs gerados por LaTeX, com o caractere combinante equivalente.
@@ -260,13 +287,32 @@ def resume_text_for(root: Path, profile: Profile, job, cache: dict[str, str] | N
     return cache[path]
 
 
+IMAP_KEYS = ("IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD")
+SMTP_KEYS = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "NOTIFY_EMAIL_TO")
+
+
+def _mail_issues(settings: Settings, env: dict[str, str]) -> list[SetupIssue]:
+    """E-mail ligado sem credenciais no .env: a etapa falharia todo dia sem explicar por quê."""
+    issues = []
+    reading = settings.tracking.email or settings.sources.get("email_alerts", SourceSettings()).enabled
+    missing = [key for key in IMAP_KEYS if not env.get(key)]
+    if reading and missing:
+        issues.append(SetupIssue("warning", f"leitura de e-mail ligada, mas falta no .env: {', '.join(missing)}"))
+    missing = [key for key in SMTP_KEYS if not env.get(key)]
+    if settings.notifications.email and missing:
+        issues.append(SetupIssue("warning", f"notificação por e-mail ligada, mas falta no .env: {', '.join(missing)}"))
+    return issues
+
+
 def check_setup(root: Path | None = None) -> list[SetupIssue]:
     root = root or project_root()
     issues: list[SetupIssue] = []
     try:
-        load_settings(root)
+        settings = load_settings(root)
     except ConfigError as exc:
         issues.append(SetupIssue("error", str(exc)))
+    else:
+        issues += _mail_issues(settings, load_env(root))
     try:
         profile = load_profile(root)
     except ConfigError as exc:

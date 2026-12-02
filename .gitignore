@@ -14,3 +14,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 dist/
+
+# Preferências locais sobre config/settings.yaml
+config/settings.local.yaml
