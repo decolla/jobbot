@@ -34,7 +34,8 @@ MAX_GROUPING = 150  # requisitos enviados ao Claude para agrupar, dos mais pesad
 TOP_GAPS = 5  # lacunas que recebem projeto
 SHOWN_GAPS = 15
 MAX_WEEKS = 2
-# Número solto (não o 3 de "S3" nem o 2 de "EC2"): na linha do currículo, cada número a medir fica como [N].
+# Número solto (não o 3 de "S3" nem o 2 de "EC2"): na linha do currículo, número que não está nos fatos
+# vira [N], para ser medido.
 NUMBER = re.compile(r"(?<!\w)\d+(?:[.,]\d+)*%?(?!\w)")
 STATUS_LABELS = {"suggested": "sugerido", "doing": "em andamento", "done": "concluído", "dropped": "descartado"}
 # De onde cada mudança de estado pode partir.
@@ -249,7 +250,8 @@ def build_plan(top: list[GapGroup], facts: str, profile: Profile, llm, model: st
             result.dropped.append(("projeto", project.title, f"prazo fora de 1 a {MAX_WEEKS} semanas ({project.weeks})"))
             continue
         cv_line = project.cv_line
-        number = NUMBER.search(cv_line)
+        known_numbers = set(NUMBER.findall(facts))
+        number = next((match for match in NUMBER.finditer(cv_line) if match.group(0) not in known_numbers), None)
         if number:
             result.dropped.append(("linha de currículo", project.title,
                                    f"número que você ainda não mediu: {number.group(0)} (a linha foi removida)"))

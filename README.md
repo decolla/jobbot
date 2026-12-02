@@ -240,8 +240,8 @@ Cada registro fica na tabela `events`.
   os números que ele devolve.
 - **Projetos**: para as 5 maiores lacunas, de 3 a 5 projetos de até 2 semanas, com problema, escopo, stack,
   critérios de pronto, como mostrar e a linha para o currículo **depois de pronto**, com `[N]` no lugar de cada
-  número a medir. Sugestão que não fecha uma lacuna da lista ou passa de 2 semanas é descartada; número na linha
-  do currículo é removido; trecho citado como "você já fez" precisa estar nos seus documentos. Com `weekly_hours`
+  número a medir. Sugestão que não fecha uma lacuna da lista ou passa de 2 semanas é descartada; número que não está
+  nos seus documentos sai da linha do currículo; trecho citado como "você já fez" precisa estar nos seus documentos. Com `weekly_hours`
   no perfil, o relatório mostra as horas de cada projeto.
 - **Cursos**: até 4, só com nome e provedor, sem link (o Claude erra links). Confira link, custo e validade.
 

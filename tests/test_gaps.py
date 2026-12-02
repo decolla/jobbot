@@ -408,3 +408,10 @@ def test_render_explains_when_every_suggestion_was_dropped():
     dropped = [("projeto", "Projeto X", "não fecha nenhuma lacuna da lista")]
     text = render(_groups(), [], dropped, evaluated=2, min_score=40, weekly_hours=None, today=TODAY)
     assert "--no-llm" not in text and "conferência" in text
+
+
+def test_cv_line_may_use_a_number_that_is_already_a_fact():
+    facts = FACTS + " O sistema atende cerca de 1.000 usuários."
+    known = PROJECT.model_copy(update={"cv_line": "Estudo de caso do sistema que atende cerca de 1.000 usuários."})
+    result = build_plan(_groups(), facts, _profile(), FakeLLM(ImprovementPlan=_plan([known], [])), "sonnet")
+    assert result.projects[0].cv_line.endswith("1.000 usuários.") and result.dropped == []
