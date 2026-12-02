@@ -72,6 +72,8 @@ def unsupported_terms(text: str, facts: str) -> list[str]:
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         for position, token in enumerate(TERM.findall(sentence)):
             token = token.rstrip(".,;:")
+            if token == "I":  # o pronome inglês, sempre maiúsculo, não é nome
+                continue
             capital = token[:1].isupper() if position else any(c.isupper() for c in token[1:])
             technical = capital or any(c in token for c in "#+.") or any(c.isdigit() for c in token)
             if token and technical and not token.isdigit() and not _term_in(token, facts_plain, facts_key):

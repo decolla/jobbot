@@ -155,3 +155,9 @@ def test_term_inside_another_word_is_not_supported(term):
 
 def test_long_term_glued_by_the_pdf_is_still_supported():
     assert unsupported_terms("Pipelines com Apache Kafka.", "Implementou fluxos comApache Kafka.") == []
+
+
+def test_english_pronoun_i_is_not_a_name():
+    facts = "Built Kafka pipelines with Python."
+    assert unsupported_terms("At the lab I built Kafka pipelines, and I used Python.", facts) == []
+    assert unsupported_terms("At the lab I used Kubernetes.", facts) == ["Kubernetes"]
