@@ -155,6 +155,12 @@ def _team(title: str) -> str:
     return parts[-1] if len(parts) > 1 else ""
 
 
+def _institution(name: str) -> str:
+    """'Universidade X (UX)' vira ("Universidade X" OR "UX"): os perfis costumam ter só uma das formas."""
+    match = re.fullmatch(r"\s*(.+?)\s*\(([^()]+)\)\s*", name)
+    return f'("{match[1]}" OR "{match[2]}")' if match else f'"{name.strip()}"'
+
+
 def search_queries(job: Job, profile: Profile) -> list[tuple[str, str]]:
     """Buscas para você abrir: Google com site:linkedin.com/in e a busca de pessoas do LinkedIn (logado)."""
     company = f'"{job.company}"'
@@ -167,7 +173,7 @@ def search_queries(job: Job, profile: Profile) -> list[tuple[str, str]]:
         ("Pessoas do time", f"site:linkedin.com/in {company} {focus}"),
     ]
     for institution in dict.fromkeys(entry.institution for entry in profile.education if entry.institution):
-        queries.append(("Ex-alunos da sua faculdade", f'site:linkedin.com/in {company} "{institution}"'))
+        queries.append(("Ex-alunos da sua faculdade", f"site:linkedin.com/in {company} {_institution(institution)}"))
     queries.append(("Busca de pessoas no LinkedIn (abra logado)",
                     "https://www.linkedin.com/search/results/people/?keywords=" + quote(f"{job.company} recruiter")))
     return queries
@@ -240,7 +246,7 @@ GUIDE = [
 
 
 def render(job: Job, job_id: int, score: int | None, result: DraftResult | None, contacts, usage: int,
-           settings: Settings, careers_url: str, profile: Profile, today: date) -> str:
+           settings: Settings, careers_url: str, profile: Profile, today: date, reason: str = "") -> str:
     config = settings.outreach
     lines = [
         f"# Abordagem: {job.title} ({job.company})",
@@ -248,6 +254,9 @@ def render(job: Job, job_id: int, score: int | None, result: DraftResult | None,
         f"Vaga #{job_id}, score {score}. Gerado em {today.isoformat()}. Rascunhos para você revisar e enviar: o "
         "jobbot não envia nada.",
         "",
+        *([f"Por que o score é {score}: {reason}", "",
+           "Se o motivo for local, nível ou formação, a abordagem dificilmente muda o resultado: pense antes de "
+           "gastar uma das abordagens da semana.", ""] if reason else []),
         f"Esta semana: {usage} de {config.weekly_limit} abordagens novas."
         + (" Limite atingido: a próxima pessoa nova fica para segunda." if usage >= config.weekly_limit else ""),
         "",

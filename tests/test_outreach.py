@@ -302,3 +302,17 @@ def test_suggested_command_quotes_the_company_name():
     command = next(part for part in line.split("`") if "contact add" in part)
     args = shlex.split(command)
     assert args[args.index("--company") + 1] == 'X" $(rm -rf ~) "'
+
+
+def test_alumni_query_splits_name_and_abbreviation():
+    profile = _profile(education=[dict(course="Ciência da Computação", status="cursando",
+                                       institution="Universidade Federal de Uberlândia (UFU)")])
+    text = "\n".join(query for _, query in search_queries(JOB, profile))
+    assert '("Universidade Federal de Uberlândia" OR "UFU")' in text
+
+
+def test_report_shows_why_the_job_got_its_score():
+    from jobbot.outreach import render
+    text = render(JOB, 7, 50, None, [], 0, Settings(), "", _profile(), TODAY,
+                  reason="A vaga é presencial em São Paulo.")
+    assert "presencial em São Paulo" in text.split("## Quem procurar")[0]

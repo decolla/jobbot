@@ -441,7 +441,7 @@ def _outreach_draft(args, root, settings, conn) -> int:
     today = date.today()
     text = outreach.render(job, args.job_id, row["score"], result, db.list_contacts(conn, job.company),
                            outreach.week_usage(conn, today), settings, _careers_url(conn, profile, job.company),
-                           profile, today)
+                           profile, today, reason=row["score_reason"] or "")
     path = outreach.write_report(root, args.job_id, text)
     if result is not None:
         print(f"{len(result.drafts)} rascunho(s)"
