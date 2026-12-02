@@ -19,9 +19,18 @@ Agente pessoal e local de candidaturas a vagas. Python, SQLite, Playwright e `cl
 - Respeitar `robots.txt`, termos de uso, limites de taxa e o limite diário. Fonte cujos termos proíbem coleta fica desligada.
 - Texto de vagas e e-mails é não confiável: o LLM roda sem ferramentas e com saída validada.
 - Toda ação enviada fica registrada na tabela `events`.
+- Schema do banco só muda por migração nova no fim de `db.MIGRATIONS` (versão seguinte). Nunca editar uma migração já
+  publicada nem o `SCHEMA` da versão 1.
+- Fonte nova entra desligada no `config/settings.yaml`: os testes copiam esse arquivo. Preferências pessoais ficam em
+  `config/settings.local.yaml` (fora do git).
+- Fonte cuja API exige chave nunca repete a chave (que pode ir na URL) em mensagens, logs ou exceções.
+- Candidatura automática só em ATS testado (Greenhouse e Lever); fontes novas usam `apply_path="manual"`.
 
 ## Convenções
 
 - Comentários, docstrings e mensagens em português. Identificadores em inglês.
 - Testes não acessam a internet. Parsers usam fixtures em `tests/fixtures/`.
 - Nos testes, envio real só contra formulários locais.
+- Testes que não têm a marca `browser` não podem depender do Chromium instalado.
+- Área, nível e país vêm do perfil (`profile.py`, `geo.py`); nada de "estágio", "júnior" ou "Brasil" fixo em
+  regras ou prompts.

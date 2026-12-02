@@ -1,7 +1,7 @@
 <h1 align="center">jobbot</h1>
 
 <p align="center">
-  <strong>Agente pessoal de candidaturas a vagas de estágio e júnior, rodando na sua máquina.</strong><br>
+  <strong>Agente pessoal de candidaturas a vagas, de qualquer área, nível e país, rodando na sua máquina.</strong><br>
   Busca, avalia, prepara e acompanha candidaturas todo dia, sem inventar nada sobre você.
 </p>
 
@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-594%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-763%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
@@ -81,8 +81,20 @@ uv run playwright install chromium
    Se tiver um currículo em inglês, aponte `documents.resume_en`: as vagas escritas em inglês usam ele na
    pontuação, na carta e no anexo. Histórico, portfólio etc. vão em `documents.extras`. PDFs gerados em LaTeX
    funcionam: os acentos soltos que a extração de texto produz são corrigidos.
-3. **Preferências**: `config/settings.yaml` tem o modo, o score mínimo, o limite diário, as fontes ligadas,
-   o acompanhamento por e-mail, as notificações e a resposta automática.
+3. **Preferências**: `config/settings.yaml` tem o padrão do repositório: modo, score mínimo, limite diário,
+   fontes, acompanhamento por e-mail, notificações e resposta automática. Não edite esse arquivo: ele vai para o
+   git e os testes usam ele. Escreva só o que muda para você em `config/settings.local.yaml` (fora do git), que é
+   combinado por cima, chave a chave (listas são substituídas inteiras):
+
+   ```yaml
+   # config/settings.local.yaml
+   min_score: 75
+   sources:
+     himalayas:
+       enabled: true
+   tracking:
+     email: true
+   ```
 4. **Segredos (opcional)**: copie `.env.example` para `.env`. Só é preciso para ler e-mail (IMAP), enviar
    e-mail (SMTP) ou usar o Telegram. Use uma *senha de app* do seu provedor, nunca a senha principal.
 
@@ -117,6 +129,27 @@ candidatura e pergunta antes de enviar. Rodando agendado, sem terminal, elas fic
 | `dry-run` (padrão) | Prepara e preenche, nunca envia. Você pode enviar depois com `jobbot approve <id>`. |
 | `approval` | Pede sua confirmação para cada envio. |
 | `auto` | Envia sozinho as vagas com score acima de `min_score`, até `daily_application_limit` por dia. |
+
+## Área, nível e localidade
+
+O padrão do `profile.example.yaml` é estágio e júnior em tecnologia no Brasil, mas tudo vem do seu perfil:
+
+- **Nível** (`seniority`): `estagio`, `trainee`, `junior`, `pleno`, `senior` e `lider`, reconhecidos no título em
+  português, inglês e espanhol ("Pasante", "Semi Senior", "Staff", "Tech Lead"...). A vaga só é descartada se o
+  título trouxer um nível que não está no perfil. Título sem nível vai para o Claude. Quem busca `junior` também
+  aceita trainee.
+- **Área e cargos** (`area`, `target_roles`, `role_synonyms`): a área entra nos textos para o Claude, e os cargos
+  e sinônimos contam como palavra-chave no título. Para outra área, troque também `keywords` e `stack`.
+- **Países** (`locations.countries`, códigos ISO, padrão `[BR]`): vaga em outro país é descartada, inclusive remota
+  ("Remote - US"). Regiões são entendidas: "LATAM", "Europe", "EMEA", "Americas", "Worldwide"...
+- **Cidades** (`locations.cities`): vaga presencial ou híbrida precisa citar uma delas. Não existe raio em km
+  (exigiria geocodificação): liste as cidades próximas que você aceita.
+- **Mudança** (`locations.relocation`): cidades para onde você aceita se mudar e a partir de quando (`after`,
+  AAAA-MM). Antes da data, estágio presencial nelas é descartado; os outros níveis passam, e a data de início fica
+  para você e o Claude avaliarem.
+- **Contrato** (`contract_types`): `estagio`, `clt`, `pj`, `temporario`, `freelance`. Vazio aceita todos. Só o tipo
+  escrito no título descarta; o da descrição o Claude avalia.
+- **País de residência** (`personal.country`): o país escolhido nos formulários.
 
 ## Avaliação de cada vaga
 
@@ -155,7 +188,10 @@ Por padrão o anexo continua sendo o seu PDF original. Para anexar o adaptado, u
 
 | Fonte | Padrão | Como |
 |---|---|---|
-| Greenhouse e Lever | ligadas | APIs públicas das páginas de carreira. Edite `boards` e `companies` em `settings.yaml`. |
+| Greenhouse e Lever | ligadas | APIs públicas das páginas de carreira. Empresas em `boards`/`companies` ou por `jobbot company add`. |
+| Workable e Recruitee | desligadas | APIs públicas das páginas de carreira. Empresas em `accounts`/`companies` ou por `jobbot company add`. Candidatura fica para você enviar. |
+| Himalayas | desligada | API pública de vagas remotas, filtrada pelo país em que você mora. Termos (conferidos em 2026-12): uso pessoal permitido, citar a fonte (a descrição começa com ela), candidatar pelo link da API, descartar vagas expiradas. |
+| Jooble | desligada | REST API com chave grátis (`JOOBLE_API_KEY` no `.env`). Agrega vagas locais. Só o resumo da vaga; candidatura sua. |
 | Programathor | ligada | Páginas públicas. A candidatura exige login, então fica para você enviar. |
 | Gupy | desligada | Os termos de uso proíbem agregar ou copiar partes da plataforma. |
 | Vagas.com | desligada | Os termos de uso proíbem reproduzir o conteúdo. |
@@ -163,10 +199,30 @@ Por padrão o anexo continua sendo o seu PDF original. Para anexar o adaptado, u
 
 Gupy e Vagas.com estão implementadas. Ligar ou não é decisão sua, depois de ler os termos.
 
-Ficaram de fora de propósito: a API do SmartRecruiters proíbe robôs no `robots.txt` (só libera o do LinkedIn), e a
-do Ashby (Nubank) responde ao `robots.txt` com acesso negado, que o jobbot trata como proibido. Para seguir uma
-empresa nova no Greenhouse ou no Lever, acrescente o nome que aparece na URL de vagas dela
-(`job-boards.greenhouse.io/<nome>` ou `jobs.lever.co/<nome>`) em `boards` ou `companies`.
+Ficaram de fora de propósito, porque o `robots.txt` proíbe: a API do SmartRecruiters (só libera o robô do
+LinkedIn), a do Ashby (Nubank; responde ao `robots.txt` com acesso negado, que o jobbot trata como proibido), a do
+Eightfold (Mercado Livre), a do Remotive (`/api/*`) e a da Adzuna (`api.adzuna.com` proíbe tudo).
+
+### Empresas-alvo
+
+Dê a URL da página de carreiras e o jobbot descobre o sistema de vagas (ATS):
+
+```bash
+uv run jobbot company add https://carreiras.ifood.com.br/ --name iFood
+# iFood: greenhouse/ifoodcarreiras monitorada; 71 vaga(s) abertas agora.
+uv run jobbot company list
+uv run jobbot company sync      # acrescenta as target_companies do perfil que têm careers_url
+uv run jobbot company remove <id>
+```
+
+- Ele olha a própria URL (se já for do ATS) ou baixa a página, respeitando `robots.txt`, e procura links de
+  Greenhouse, Lever, Workable, Recruitee, Ashby, Gupy, Eightfold, Workday, SmartRecruiters, InHire e Teamtailor.
+- Se o ATS tem fonte no jobbot, ele confere que o board responde e a empresa entra no `jobbot search` seguinte,
+  mesmo que a fonte esteja desligada no `settings.yaml`.
+- Se não tem, a empresa fica registrada como **manual**, com o motivo: acompanhe pelos alertas do LinkedIn ou
+  com `jobbot add <url>`.
+- Página montada por JavaScript, sem os links no HTML, aparece como "portal próprio". Nesse caso, passe a URL do
+  ATS direto, se você souber (`https://boards.greenhouse.io/<nome>`).
 
 **LinkedIn e Indeed sem automação**, de dois jeitos:
 
@@ -285,6 +341,7 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot score` | Filtra por regras e pontua com o Claude (até `max_scores_per_run` por vez) |
 | `jobbot apply [--mode M] [--retry-blocked]` | Prepara e envia conforme o modo |
 | `jobbot add <url>` | Registra uma vaga cujo texto você copiou |
+| `jobbot company add <url> [--name N]` / `list` / `sync` / `remove <id>` | Empresas-alvo: detecta o ATS e acompanha |
 | `jobbot approve <id>` / `reject <id>` | Envia ou descarta uma candidatura |
 | `jobbot done <id>` | Registra uma candidatura que você enviou à mão |
 | `jobbot login <url>` | Abre o navegador para você entrar em um portal |
@@ -296,7 +353,9 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 
 ## Auditoria
 
-Tudo fica em `data/jobbot.db` (SQLite). A tabela `events` registra cada ação: candidatura preparada, enviada,
+Tudo fica em `data/jobbot.db` (SQLite). O schema é versionado (`PRAGMA user_version`): ao abrir um banco
+antigo, o jobbot faz uma cópia `data/jobbot.db.bak-v<versão>-<data>` e aplica as migrações em transação, sem
+perder dados. Banco criado por uma versão mais nova é recusado. A tabela `events` registra cada ação: candidatura preparada, enviada,
 parada, etapa detectada, resposta automática. Respostas sensíveis aparecem como `***`. A tabela `logs` guarda
 erros e avisos. Para ver os envios, por exemplo:
 
@@ -313,6 +372,13 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
 - O leitor de alertas do LinkedIn e do Indeed foi feito com e-mails de exemplo. Se um alerta real não render vagas,
   o relatório avisa, e o parser precisa de ajuste com um e-mail real.
 - A classificação de e-mails por regras cobre frases comuns em português e inglês. O resto vai ao Claude.
+- Workable, Recruitee e Himalayas foram testados contra respostas reais salvas em 2026-12. O Jooble só com o
+  formato da documentação, sem chave real. Nessas quatro fontes a candidatura é sempre manual: o preenchimento
+  automático só foi testado com Greenhouse e Lever.
+- A detecção de ATS lê o HTML da página. Páginas que carregam as vagas por JavaScript ou bloqueiam robôs (403)
+  ficam como "portal próprio" ou dão erro.
+- Os países e regiões reconhecidos estão em `src/jobbot/geo.py`. Um país fora da lista não é reconhecido no local
+  da vaga: a vaga passa para o Claude avaliar.
 
 ## Desenvolvimento
 

@@ -370,7 +370,8 @@ def cmd_company(args: argparse.Namespace) -> int:
             failed = 0
             for company in load_profile(root).target_companies:
                 if not company.careers_url:
-                    print(f"{company.name}: sem careers_url no profile.yaml; acrescente a página de carreiras para detectar.")
+                    print(f"{company.name}: sem careers_url no profile.yaml, fica fora da detecção "
+                          "(portal próprio? acompanhe pelos alertas do LinkedIn ou com jobbot add <url>).")
                     continue
                 failed += _add_company(conn, settings, company.careers_url, company.name)
             return 1 if failed else 0
