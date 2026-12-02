@@ -7,11 +7,12 @@ import json
 import sys
 import traceback
 from datetime import date
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
-from jobbot import db, facts, pipeline, presence
+from jobbot import db, facts, gaps, pipeline, presence
 from jobbot.actions.followup import plan_followups
 from jobbot.actions.stories import build_stories, write_stories
 from jobbot.apply.text_tailor import build_facts
@@ -233,6 +234,120 @@ def _document_facts(root, profile) -> str:
     # Os dois currículos são documentos seus: um fato de qualquer um deles vale.
     others = [profile.documents.resume_en, *profile.documents.extras] if profile.documents.resume_en else profile.documents.extras
     return build_facts(profile, resume_text, [read_document_text(root / path) for path in others])
+
+
+def cmd_gaps(args: argparse.Namespace) -> int:
+    root = project_root()
+    settings = load_settings(root)
+    profile = load_profile(root)
+    min_score = gaps.DEFAULT_MIN_SCORE if args.min_score is None else args.min_score
+    dropped: list = []
+    conn = open_db(root)
+    try:
+        rows = conn.execute(
+            "SELECT id, title, company, score, evaluation_json FROM jobs "
+            "WHERE evaluation_json IS NOT NULL AND score >= ? ORDER BY score DESC", (min_score,)).fetchall()
+        groups = gaps.group_exact(gaps.mentions_from(rows))
+        if groups and not args.no_llm:
+            llm = pipeline.build_llm(settings)
+            try:
+                groups = gaps.group_with_llm(groups, llm, settings.llm.scoring_model)
+            except LLMError as exc:
+                print(f"[FALHA] Claude ao agrupar: {exc} (sigo com os requisitos como vieram)")
+            try:
+                plan = gaps.build_plan(groups[:gaps.TOP_GAPS], _document_facts(root, profile), profile, llm,
+                                       settings.llm.writing_model)
+            except LLMError as exc:
+                print(f"[FALHA] Claude no plano: {exc} (as sugestões anteriores continuam)")
+            else:
+                db.replace_suggestions(conn, gaps.suggestions(plan))
+                dropped = plan.dropped
+        items = db.list_improvements(conn)
+    finally:
+        conn.close()
+    text = gaps.render(groups, items, dropped, evaluated=len(rows), min_score=min_score,
+                       weekly_hours=profile.weekly_hours, today=date.today())
+    path = gaps.write_plan(root, text)
+    print(f"{len(rows)} vaga(s) avaliada(s) com score a partir de {min_score}, {len(groups)} lacuna(s)"
+          + (f" | {len(dropped)} sugestão(ões) descartada(s) pela conferência" if dropped else ""))
+    print(f"Relatório: {path}")
+    return 0
+
+
+def _plan_change(conn, item, target: str, link: str = "") -> str | None:
+    """Muda o estado do item; devolve o erro, se a mudança não vale."""
+    if item["status"] not in gaps.ALLOWED_FROM[target]:
+        return (f"o item {item['id']} está {gaps.STATUS_LABELS[item['status']]}: não dá para marcar como "
+                f"{gaps.STATUS_LABELS[target]}")
+    db.set_improvement_status(conn, item["id"], target, link=link)
+    kind = {"doing": "plan_started", "done": "plan_done", "dropped": "plan_dropped"}[target]
+    db.log_event(conn, kind, payload={"id": item["id"], "title": item["title"], **({"link": link} if link else {})})
+    return None
+
+
+def _fact_hint(item, link: str) -> str:
+    detail = json.loads(item["detail_json"] or "{}")
+    if item["kind"] == "course":
+        text = f"Concluí {item['title']} ({detail.get('provider', '')})"
+    else:
+        text = detail.get("cv_line") or f"<o que você fez em {item['title']}, com os números medidos>"
+    return f'uv run jobbot fact add "{text}" --evidence {link or "<link>"}'
+
+
+def _scaffold(root, item, folder: str) -> str | None:
+    if item["kind"] != "project":
+        return "só projetos têm esqueleto"
+    target = Path(folder).expanduser().resolve()
+    if target == root.resolve() or target.is_relative_to(root.resolve()):
+        return f"crie o projeto fora do repositório do jobbot (não em {target})"
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        return f"a pasta {target} não está vazia"
+    for name, content in gaps.scaffold_files(item["title"], json.loads(item["detail_json"] or "{}")).items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return None
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    root = project_root()
+    conn = open_db(root)
+    try:
+        if args.plan_command == "list":
+            items = [item for item in db.list_improvements(conn) if item["status"] != "dropped"]
+            for item in items:
+                print(f"{item['id']}. [{gaps.STATUS_LABELS[item['status']]}] {item['title']}"
+                      + (f" | {item['link']}" if item["link"] else ""))
+            if not items:
+                print("Plano vazio. Rode `uv run jobbot gaps` para receber sugestões.")
+            return 0
+        item = db.get_improvement(conn, args.id)
+        if item is None:
+            print(f"[ERRO] não existe o item {args.id} (veja jobbot plan list)", file=sys.stderr)
+            return 1
+        if args.plan_command == "scaffold":
+            error = _scaffold(root, item, args.folder)
+            if error:
+                print(f"[ERRO] {error}", file=sys.stderr)
+                return 1
+            db.log_event(conn, "plan_scaffolded", payload={"id": item["id"], "folder": args.folder})
+            print(f"Esqueleto criado em {Path(args.folder).expanduser().resolve()}: README.md, docs/decisoes.md, .gitignore")
+            if item["status"] == "suggested":
+                print(f"Para marcar como começado: uv run jobbot plan start {item['id']}")
+            return 0
+        target = {"start": "doing", "done": "done", "drop": "dropped"}[args.plan_command]
+        link = getattr(args, "link", "") or ""
+        error = _plan_change(conn, item, target, link)
+        if error:
+            print(f"[ERRO] {error}", file=sys.stderr)
+            return 1
+    finally:
+        conn.close()
+    print(f"{item['title']}: {gaps.STATUS_LABELS[target]}")
+    if target == "done":
+        print("Agora registre o resultado como fato, com os números reais no lugar de cada [N]:")
+        print(f"  {_fact_hint(item, link)}")
+    return 0
 
 
 def cmd_presence(args: argparse.Namespace) -> int:
@@ -533,6 +648,26 @@ def build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=description)
         command.add_argument("id", type=int)
         command.set_defaults(func=func)
+
+    gaps_parser = commands.add_parser("gaps", help="lacunas das vagas avaliadas e plano de melhoria")
+    gaps_parser.add_argument("--min-score", type=int, default=None,
+                             help=f"vagas a partir deste score (padrão {gaps.DEFAULT_MIN_SCORE})")
+    gaps_parser.add_argument("--no-llm", action="store_true", help="sem Claude: sem agrupar e sem sugestões novas")
+    gaps_parser.set_defaults(func=cmd_gaps)
+
+    plan_parser = commands.add_parser("plan", help="acompanha o plano de melhoria")
+    plan_commands = plan_parser.add_subparsers(dest="plan_command", required=True)
+    plan_commands.add_parser("list", help="itens do plano e o estado de cada um")
+    for name, text in (("start", "marca como começado"), ("drop", "descarta o item")):
+        sub = plan_commands.add_parser(name, help=text)
+        sub.add_argument("id", type=int)
+    done_parser = plan_commands.add_parser("done", help="marca como concluído")
+    done_parser.add_argument("id", type=int)
+    done_parser.add_argument("--link", default="", help="repositório, demo ou certificado")
+    scaffold_parser = plan_commands.add_parser("scaffold", help="cria o esqueleto do projeto fora deste repositório")
+    scaffold_parser.add_argument("id", type=int)
+    scaffold_parser.add_argument("folder")
+    plan_parser.set_defaults(func=cmd_plan)
 
     presence_parser = commands.add_parser("presence", help="rascunhos de LinkedIn e checklists de LinkedIn e GitHub")
     presence_parser.add_argument("--no-drafts", action="store_true", help="só os checklists, sem chamar o Claude")

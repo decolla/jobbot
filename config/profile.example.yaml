@@ -72,6 +72,9 @@ facts: []
 # Usada apenas em respostas logísticas, quando você ligar auto_reply em settings.yaml.
 availability: "Segunda a sexta, das 14h às 18h"
 
+# Horas por semana para o plano de melhoria (jobbot gaps). Opcional.
+# weekly_hours: 6
+
 # Respostas que você decidiu dar sempre. Sem isto, perguntas sensíveis obrigatórias param a candidatura.
 # "match" é um trecho da pergunta (sem diferença de acentos e maiúsculas); "answer" precisa ser igual a uma
 # das opções do formulário. Salário nunca é respondido automaticamente, mesmo que apareça aqui.

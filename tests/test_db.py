@@ -280,3 +280,12 @@ def test_remove_company(conn):
     assert db.remove_company(conn, company_id) is True
     assert db.remove_company(conn, company_id) is False
     assert db.monitored_companies(conn) == {}
+
+
+def test_improvement_items_table_arrives_by_migration_on_old_databases(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert {"kind", "title", "title_key", "gaps_json", "detail_json", "status", "link", "created_at", "started_at",
+            "done_at"} <= _columns(conn, "improvement_items")
+    conn.close()

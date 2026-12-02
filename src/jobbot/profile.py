@@ -134,6 +134,7 @@ class Profile(_Strict):
     dealbreakers: list[str] = Field(default_factory=list)
     facts: list[str] = Field(default_factory=list)
     availability: str = ""
+    weekly_hours: int | None = Field(default=None, ge=1, le=80)  # horas por semana para o plano de melhoria
     saved_answers: list[SavedAnswer] = Field(default_factory=list)
     documents: Documents
 

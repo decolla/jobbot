@@ -128,6 +128,23 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
         )""",
         "CREATE INDEX idx_companies_ats_slug ON companies(ats, slug)",
     ]),
+    # 3: plano de melhoria (jobbot gaps e jobbot plan). status: suggested | doing | done | dropped.
+    (3, [
+        """CREATE TABLE improvement_items (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            title_key TEXT NOT NULL,
+            gaps_json TEXT NOT NULL DEFAULT '[]',
+            detail_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'suggested',
+            link TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            done_at TEXT
+        )""",
+        "CREATE INDEX idx_improvement_items_status ON improvement_items(status)",
+    ]),
 ]
 
 
@@ -482,3 +499,50 @@ def monitored_companies(conn: sqlite3.Connection) -> dict[str, list[str]]:
     for row in conn.execute("SELECT ats, slug FROM companies WHERE monitored = 1 ORDER BY id"):
         found.setdefault(row["ats"], []).append(row["slug"])
     return found
+
+
+# Plano de melhoria
+
+def replace_suggestions(conn: sqlite3.Connection, suggestions: list[tuple[str, str, list[str], dict]]) -> list[int]:
+    """Troca as sugestões ainda não começadas pelas novas (tipo, título, lacunas, detalhes).
+
+    O que já foi começado, concluído ou descartado fica, e uma sugestão com o mesmo título de um desses não entra
+    de novo. Retorna os ids das que entraram, na ordem.
+    """
+    ids = []
+    with transaction(conn):
+        conn.execute("DELETE FROM improvement_items WHERE status = 'suggested'")
+        taken = {row["title_key"] for row in conn.execute("SELECT title_key FROM improvement_items")}
+        for kind, title, gaps, detail in suggestions:
+            key = match_key(title)
+            if not key or key in taken:
+                continue
+            taken.add(key)
+            cursor = conn.execute(
+                """INSERT INTO improvement_items (kind, title, title_key, gaps_json, detail_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (kind, title, key, json.dumps(gaps, ensure_ascii=False), json.dumps(detail, ensure_ascii=False), _now()),
+            )
+            ids.append(cursor.lastrowid)
+    return ids
+
+
+def list_improvements(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM improvement_items ORDER BY id").fetchall()
+
+
+def get_improvement(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM improvement_items WHERE id = ?", (item_id,)).fetchone()
+
+
+def set_improvement_status(conn: sqlite3.Connection, item_id: int, status: str, link: str = "") -> None:
+    """Muda o estado e guarda a data da mudança: começo (doing) e conclusão (done). O link fica com a conclusão."""
+    stamp = _now()
+    conn.execute(
+        """UPDATE improvement_items SET status = ?,
+               started_at = CASE WHEN ? = 'doing' AND started_at IS NULL THEN ? ELSE started_at END,
+               done_at = CASE WHEN ? = 'done' THEN ? ELSE done_at END,
+               link = CASE WHEN ? != '' THEN ? ELSE link END
+           WHERE id = ?""",
+        (status, status, stamp, status, stamp, link, link, item_id),
+    )
