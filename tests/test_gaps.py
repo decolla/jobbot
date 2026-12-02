@@ -95,12 +95,12 @@ def _groups():
 
 
 PROJECT = ProjectIdea(
-    title="Pipeline de eventos na AWS", gaps=["AWS"], problem="Ingerir eventos de sensores na nuvem.",
+    title="Pipeline de eventos na AWS", gaps=[1], problem="Ingerir eventos de sensores na nuvem.",
     scope="Produtor, tópico e consumidor com deploy em uma conta gratuita.", weeks=2, stack=["Python", "AWS"],
     done=["Deploy acessível", "README com diagrama"], document="README com diagrama e post curto.",
     cv_line="Pipeline de eventos na AWS com Python, processando [N] eventos por minuto.",
     builds_on=["pipelines com Apache Kafka e Python"])
-COURSE = Course(name="AWS Cloud Practitioner Essentials", provider="AWS Skill Builder", gaps=["AWS"], free=True,
+COURSE = Course(name="AWS Cloud Practitioner Essentials", provider="AWS Skill Builder", gaps=[1], free=True,
                 why="Base de nuvem antes do projeto.")
 
 
@@ -115,7 +115,7 @@ def test_valid_plan_is_kept():
 
 
 def test_project_must_close_a_listed_gap():
-    other = PROJECT.model_copy(update={"gaps": ["Kubernetes"]})
+    other = PROJECT.model_copy(update={"gaps": [9]})
     result = build_plan(_groups(), FACTS, _profile(), FakeLLM(ImprovementPlan=_plan([other], [])), "sonnet")
     assert result.projects == [] and "lacuna" in result.dropped[0][2]
 
@@ -145,7 +145,7 @@ def test_builds_on_quote_must_be_literal():
 
 
 def test_course_must_close_a_listed_gap():
-    other = COURSE.model_copy(update={"gaps": ["Kubernetes"]})
+    other = COURSE.model_copy(update={"gaps": [0, 9]})
     result = build_plan(_groups(), FACTS, _profile(), FakeLLM(ImprovementPlan=_plan([], [other])), "sonnet")
     assert result.courses == [] and "lacuna" in result.dropped[0][2]
 
@@ -249,7 +249,8 @@ def test_gaps_command_writes_the_plan_and_saves_suggestions(project, monkeypatch
     assert main(["gaps"]) == 0
     report = (project / "reports" / "plano-de-melhoria.md").read_text(encoding="utf-8")
     assert "Pipeline de eventos na AWS" in report and len(llm.prompts) == 2
-    assert {row["title"] for row in _items(project)} == {PROJECT.title, COURSE.name}
+    assert {row["title"]: json.loads(row["gaps_json"]) for row in _items(project)} == {PROJECT.title: ["AWS"],
+                                                                                      COURSE.name: ["AWS"]}
     assert "plano-de-melhoria.md" in capsys.readouterr().out
 
 
@@ -271,7 +272,7 @@ def test_gaps_ignores_jobs_below_the_minimum_score(project, monkeypatch):
 
 def _suggested(project):
     conn = db.connect(project / "data" / "jobbot.db")
-    [item_id] = db.replace_suggestions(conn, [("project", PROJECT.title, PROJECT.gaps,
+    [item_id] = db.replace_suggestions(conn, [("project", PROJECT.title, ["AWS"],
                                                PROJECT.model_dump(exclude={"title", "gaps"}))])
     conn.close()
     return item_id
@@ -394,3 +395,16 @@ def test_gaps_command_plans_only_for_gaps_a_project_can_close(project, monkeypat
     assert main(["gaps"]) == 0
     plan_prompt = llm.prompts[1].split("<lacunas>\n")[1].split("</lacunas>")[0]
     assert "AWS" in plan_prompt and "São Paulo" not in plan_prompt
+
+
+def test_plan_prompt_numbers_the_gaps_and_answers_use_the_numbers():
+    llm = FakeLLM(ImprovementPlan=_plan([PROJECT.model_copy(update={"gaps": [2, 1, 2]})], []))
+    result = build_plan(_groups(), FACTS, _profile(), llm, "sonnet")
+    assert "1. AWS" in llm.prompts[0] and "2. Testes automatizados" in llm.prompts[0]
+    assert result.projects[0].gaps == [2, 1] and result.labels == ["AWS", "Testes automatizados"]
+
+
+def test_render_explains_when_every_suggestion_was_dropped():
+    dropped = [("projeto", "Projeto X", "não fecha nenhuma lacuna da lista")]
+    text = render(_groups(), [], dropped, evaluated=2, min_score=40, weekly_hours=None, today=TODAY)
+    assert "--no-llm" not in text and "conferência" in text

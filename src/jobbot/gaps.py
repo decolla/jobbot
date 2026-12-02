@@ -172,7 +172,7 @@ def group_with_llm(groups: list[GapGroup], llm, model: str) -> list[GapGroup]:
 
 class ProjectIdea(BaseModel):
     title: str
-    gaps: list[str] = Field(description="Rótulos de <lacunas> que o projeto fecha, copiados exatamente")
+    gaps: list[int] = Field(description="Números dos itens de <lacunas> que o projeto fecha")
     problem: str = Field(description="Problema real que o projeto resolve, em uma ou duas frases")
     scope: str = Field(description="O que entra, cabendo no prazo; o que fica de fora")
     weeks: int = Field(description="Prazo em semanas: 1 ou 2")
@@ -187,7 +187,7 @@ class ProjectIdea(BaseModel):
 class Course(BaseModel):
     name: str
     provider: str
-    gaps: list[str] = Field(description="Rótulos de <lacunas> que o curso ajuda a fechar, copiados exatamente")
+    gaps: list[int] = Field(description="Números dos itens de <lacunas> que o curso ajuda a fechar")
     free: bool
     why: str = Field(description="Por que este curso, em uma frase")
 
@@ -199,6 +199,7 @@ class ImprovementPlan(BaseModel):
 
 @dataclass
 class PlanResult:
+    labels: list[str] = field(default_factory=list)  # as lacunas, na ordem dos números de gaps
     projects: list[ProjectIdea] = field(default_factory=list)
     courses: list[Course] = field(default_factory=list)
     dropped: list[tuple[str, str, str]] = field(default_factory=list)  # (tipo, título, motivo)
@@ -214,22 +215,23 @@ PLAN_SYSTEM = (
 
 def _plan_prompt(top: list[GapGroup], facts: str, profile: Profile) -> str:
     hours = f"Ele tem {profile.weekly_hours} horas por semana para isso. " if profile.weekly_hours else ""
-    listing = "\n".join(f"- {neutralize_tags(group.label, 'lacunas')} (pedida em {group.jobs} vaga(s); importância "
-                        f"máxima: {IMPORTANCE_LABELS[group.importance]})" for group in top)
+    listing = "\n".join(f"{number}. {neutralize_tags(group.label, 'lacunas')} (pedida em {group.jobs} vaga(s); "
+                        f"importância máxima: {IMPORTANCE_LABELS[group.importance]})"
+                        for number, group in enumerate(top, 1))
     return (
         f"Área: {profile.area}. Níveis buscados: {', '.join(profile.seniority)}. {hours}\n"
         f"Sugira de 3 a 5 projetos de 1 a {MAX_WEEKS} semanas que fechem as lacunas abaixo, das mais pedidas primeiro. "
         "O entregável é o que a área dele aceita como prova de trabalho (repositório, estudo de caso, portfólio). "
         "Cada projeto resolve um problema real, aproveita o que ele já sabe e cabe no tempo dele. Sugira também até "
         "4 cursos ou certificações, de preferência gratuitos e de provedores conhecidos, sem escrever links. "
-        "Em gaps, copie exatamente os rótulos de <lacunas>.\n\n"
+        "Em gaps, use os números de <lacunas>.\n\n"
         f"<lacunas>\n{listing}\n</lacunas>\n\n<fatos>\n{facts}\n</fatos>"
     )
 
 
-def _known(labels: list[str], wanted: list[str]) -> list[str]:
-    by_key = {match_key(label): label for label in labels}
-    return list(dict.fromkeys(by_key[match_key(item)] for item in wanted if match_key(item) in by_key))
+def _known(labels: list[str], wanted: list[int]) -> list[int]:
+    """Os números que existem na lista, sem repetir."""
+    return [number for number in dict.fromkeys(wanted) if 1 <= number <= len(labels)]
 
 
 def build_plan(top: list[GapGroup], facts: str, profile: Profile, llm, model: str) -> PlanResult:
@@ -237,7 +239,7 @@ def build_plan(top: list[GapGroup], facts: str, profile: Profile, llm, model: st
     labels = [group.label for group in top]
     answer = llm.ask(_plan_prompt(top, facts, profile), ImprovementPlan, model=model, system=PLAN_SYSTEM)
     facts_key = match_key(facts)
-    result = PlanResult()
+    result = PlanResult(labels=labels)
     for project in answer.projects:
         gaps = _known(labels, project.gaps)
         if not gaps:
@@ -270,8 +272,11 @@ def build_plan(top: list[GapGroup], facts: str, profile: Profile, llm, model: st
 
 def suggestions(plan: PlanResult) -> list[tuple[str, str, list[str], dict]]:
     """O plano no formato de db.replace_suggestions."""
-    return ([("project", p.title, p.gaps, p.model_dump(exclude={"title", "gaps"})) for p in plan.projects]
-            + [("course", c.name, c.gaps, c.model_dump(exclude={"name", "gaps"})) for c in plan.courses])
+    def labels(numbers: list[int]) -> list[str]:
+        return [plan.labels[number - 1] for number in numbers]
+
+    return ([("project", p.title, labels(p.gaps), p.model_dump(exclude={"title", "gaps"})) for p in plan.projects]
+            + [("course", c.name, labels(c.gaps), c.model_dump(exclude={"name", "gaps"})) for c in plan.courses])
 
 
 # Relatório
@@ -352,6 +357,8 @@ def render(groups: list[GapGroup], items, dropped: list[tuple[str, str, str]], e
                   "É plano, não fato: nada daqui entra no currículo antes de pronto e medido.", ""]
         for item in projects:
             lines += _project_lines(item, weekly_hours)
+    elif groups and dropped:
+        lines += ["Nenhuma sugestão de projeto passou pela conferência nesta rodada (veja os descartados abaixo).", ""]
     elif groups:
         lines += ["Sem sugestões de projeto nesta rodada (rode `uv run jobbot gaps` sem `--no-llm`).", ""]
     if courses:
