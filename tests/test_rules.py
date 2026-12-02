@@ -260,3 +260,85 @@ def test_unknown_seniority_is_rejected():
 
     with pytest.raises(ValidationError, match="estagio, trainee, junior, pleno, senior, lider"):
         _profile(seniority=["mestre"])
+
+
+def _locations(**over):
+    return dict(dict(cities=["Uberlândia"], remote=True, hybrid=True, onsite=True), **over)
+
+
+@pytest.mark.parametrize("location", ["Remote - LATAM", "Latin America (Remote)", "Worldwide", "Anywhere",
+                                      "Remote, Brazil or Argentina", "América Latina"])
+def test_remote_open_to_brazil_passes(location):
+    assert evaluate(_job(location=location, modality="remote"), _profile(locations=_locations())).passed
+
+
+@pytest.mark.parametrize("location", ["Remote - US", "Remote, Europe", "Lisboa, Portugal", "Remote (Canada)", "EMEA"])
+def test_location_outside_profile_countries_is_discarded(location):
+    result = evaluate(_job(location=location, modality="remote"), _profile(locations=_locations()))
+    assert not result.passed
+    assert "fora dos seus países" in result.reason
+
+
+def test_profile_with_other_country_accepts_it():
+    profile = _profile(locations=_locations(countries=["PT"], cities=["Lisboa"]))
+    assert evaluate(_job(location="Lisboa, Portugal", modality="hybrid"), profile).passed
+    assert evaluate(_job(location="Remote, Europe", modality="remote"), profile).passed
+    assert not evaluate(_job(location="Remote - Brazil", modality="remote"), profile).passed
+
+
+def test_country_code_in_profile_is_normalized():
+    assert _profile(locations=_locations(countries=["br", " us "])).locations.countries == ["BR", "US"]
+
+
+def test_unknown_country_code_is_rejected():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="país desconhecido"):
+        _profile(locations=_locations(countries=["Brasil"]))
+
+
+def _relocating(after="2027-12"):
+    return _profile(seniority=["estagio", "junior"], locations=_locations(
+        relocation=dict(after=after, cities=["São Paulo", "Brasília"])))
+
+
+def test_junior_in_relocation_city_passes():
+    assert evaluate(_job(title="Desenvolvedor Júnior", location="São Paulo, SP", modality="onsite"), _relocating()).passed
+
+
+def test_level_less_title_in_relocation_city_passes_to_llm():
+    assert evaluate(_job(title="Desenvolvedor Python", location="Brasilia", modality="hybrid"), _relocating()).passed
+
+
+def test_internship_in_relocation_city_is_discarded_before_moving():
+    result = evaluate(_job(title="Estágio em Software", location="São Paulo", modality="hybrid"), _relocating())
+    assert not result.passed
+    assert "mudança só a partir de 2027-12" in result.reason
+
+
+def test_internship_in_relocation_city_passes_once_moving_is_possible():
+    assert evaluate(_job(title="Estágio em Software", location="São Paulo", modality="hybrid"),
+                    _relocating(after="2020-01")).passed
+
+
+def test_city_outside_cities_and_relocation_is_still_discarded():
+    assert not evaluate(_job(title="Desenvolvedor Júnior", location="Recife", modality="onsite"), _relocating()).passed
+
+
+def test_target_role_in_title_passes_keyword_filter():
+    profile = _profile(keywords=dict(positive=["contabilidade"], negative=[]), stack=[],
+                       target_roles=["Analista de Dados"], role_synonyms=["Data Analyst"])
+    assert evaluate(_job(title="Data Analyst Júnior"), profile).passed
+    assert evaluate(_job(title="Estágio Analista de Dados"), profile).passed
+    assert not evaluate(_job(title="Desenvolvedor Júnior"), profile).passed
+
+
+def test_contract_type_in_title_not_accepted_is_discarded():
+    profile = _profile(contract_types=["clt", "estagio"])
+    result = evaluate(_job(title="Desenvolvedor Júnior (PJ)"), profile)
+    assert (result.passed, result.reason) == (False, "tipo de contrato fora do perfil: pj")
+    assert evaluate(_job(title="Desenvolvedor Júnior CLT"), profile).passed
+
+
+def test_contract_types_default_accepts_everything():
+    assert evaluate(_job(title="Desenvolvedor Júnior (PJ)"), _profile()).passed

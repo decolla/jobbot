@@ -17,12 +17,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from jobbot.geo import normalize_country
 from jobbot.models import detect_language, strip_accents
 
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 EXAMPLE_EMAIL_DOMAIN = "@exemplo.com"
 # Do primeiro emprego à liderança. As regras reconhecem cada nível no título da vaga.
 SENIORITY_LEVELS = ("estagio", "trainee", "junior", "pleno", "senior", "lider")
+CONTRACT_TYPES = ("estagio", "clt", "pj", "temporario", "freelance")
 
 
 class ConfigError(Exception):
@@ -42,6 +44,12 @@ class Personal(_Strict):
     linkedin: str = ""
     github: str = ""
     portfolio: str = ""
+    country: str = "BR"  # onde você mora: país padrão nos formulários
+
+    @field_validator("country")
+    @classmethod
+    def _known_country(cls, value: str) -> str:
+        return normalize_country(value)
 
 
 class Education(_Strict):
@@ -51,11 +59,23 @@ class Education(_Strict):
     expected_graduation: str = ""
 
 
+class Relocation(_Strict):
+    after: str = ""  # AAAA-MM a partir de quando pode se mudar; vazio: já pode
+    cities: list[str] = Field(default_factory=list)
+
+
 class Locations(_Strict):
     cities: list[str] = Field(default_factory=list)
     remote: bool = True
     hybrid: bool = True
     onsite: bool = False
+    countries: list[str] = Field(default_factory=lambda: ["BR"])  # onde pode trabalhar (códigos ISO)
+    relocation: Relocation = Field(default_factory=Relocation)
+
+    @field_validator("countries")
+    @classmethod
+    def _known_countries(cls, values: list[str]) -> list[str]:
+        return [normalize_country(value) for value in values]
 
 
 class SalaryRange(_Strict):
@@ -90,9 +110,19 @@ class SavedAnswer(_Strict):
         return value
 
 
+class TargetCompany(_Strict):
+    name: str
+    careers_url: str = ""
+
+
 class Profile(_Strict):
     personal: Personal
     objective: str
+    area: str = "tecnologia"  # área de atuação, usada nos textos para o Claude
+    target_roles: list[str] = Field(default_factory=list)  # cargos buscados; no título, passam pelo filtro
+    role_synonyms: list[str] = Field(default_factory=list)  # outros nomes dos mesmos cargos (en, es...)
+    contract_types: list[str] = Field(default_factory=list)  # vazio: aceita qualquer contrato
+    target_companies: list[TargetCompany] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     seniority: list[str]
     stack: list[str] = Field(default_factory=list)
@@ -114,6 +144,15 @@ class Profile(_Strict):
         unknown = [value for value, plain in zip(values, normalized) if plain not in SENIORITY_LEVELS]
         if unknown:
             raise ValueError(f"nível desconhecido: {', '.join(unknown)} (use {', '.join(SENIORITY_LEVELS)})")
+        return normalized
+
+    @field_validator("contract_types")
+    @classmethod
+    def _known_contracts(cls, values: list[str]) -> list[str]:
+        normalized = [strip_accents(value).strip() for value in values]
+        unknown = [value for value, plain in zip(values, normalized) if plain not in CONTRACT_TYPES]
+        if unknown:
+            raise ValueError(f"contrato desconhecido: {', '.join(unknown)} (use {', '.join(CONTRACT_TYPES)})")
         return normalized
 
     @property

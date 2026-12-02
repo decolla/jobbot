@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
+from jobbot.geo import places_in, without_places
 from jobbot.models import Job, strip_accents
 from jobbot.profile import Profile
 
@@ -31,12 +33,15 @@ IMPLIED_LEVELS = {"junior": {"trainee"}}
 AFFIRMATIVE = re.compile(
     r"afirmativ|exclusiv\w*\b.*\b(pcd|pessoas|mulher|negr|trans|lgbt|deficien)|\bpcd\b|comunidade negra|pessoas com deficiencia"
 )
-FOREIGN = re.compile(
-    r"united states|estados unidos|\busa\b|\bus\b|canada|mexico|argentina|chile|colombia|\bperu\b|uruguay|uruguai|"
-    r"spain|espanha|portugal|germany|alemanha|france|franca|italy|italia|ireland|irlanda|united kingdom|\buk\b|"
-    r"london|india|\bemea\b|europe|europa|japan|asia"
-)
-COUNTRY_ONLY = re.compile(r"brasil|brazil|remote|remoto|home office|[^a-z]")
+# Tipo de contrato escrito no título ("Desenvolvedor (PJ)"). Na descrição fica para o Claude: o texto institucional
+# cita CLT, PJ e estágio por motivos demais.
+CONTRACTS = {
+    "estagio": re.compile(r"estagi"),
+    "clt": re.compile(r"\bclt\b"),
+    "pj": re.compile(r"\bpj\b|pessoa juridica"),
+    "temporario": re.compile(r"temporari|\btemporary\b"),
+    "freelance": re.compile(r"\bfreela\b|freelanc"),
+}
 YEARS = [
     re.compile(r"(\d{1,2})\s*\+?\s*(?:anos?|years?|yrs?)\s+(?:de\s+|of\s+)?(?:experiencia|experience|atuacao|vivencia)"),
     re.compile(r"(?:experiencia|experience|vivencia)\s+(?:minima\s+)?(?:de|of)\s+(\d{1,2})\s*\+?\s*(?:anos?|years?)"),
@@ -90,7 +95,7 @@ def _seniority_problem(plain_title: str, profile: Profile) -> str | None:
     return None
 
 
-def _location_problem(job: Job, profile: Profile) -> str | None:
+def _location_problem(job: Job, plain_title: str, profile: Profile, today: date) -> str | None:
     prefs = profile.locations
     allowed = {"remote": prefs.remote, "hybrid": prefs.hybrid, "onsite": prefs.onsite, "unknown": True}
     if not allowed[job.modality]:
@@ -98,25 +103,43 @@ def _location_problem(job: Job, profile: Profile) -> str | None:
     plain = strip_accents(job.location)
     if not plain:
         return None
-    if FOREIGN.search(plain) and not re.search(r"brasil|brazil", plain):
-        return f"local fora do Brasil: {job.location}"
-    if job.modality == "remote" or not COUNTRY_ONLY.sub("", plain):
+    countries, anywhere = places_in(job.location)
+    if countries and not anywhere and not countries & set(prefs.countries):
+        return f"local fora dos seus países: {job.location}"
+    if job.modality == "remote" or not without_places(job.location):
         return None
     if any(strip_accents(city) in plain for city in prefs.cities):
+        return None
+    relocation = prefs.relocation
+    if any(strip_accents(city) in plain for city in relocation.cities):
+        # Estágio é para agora; a mudança só vale depois de relocation.after (a formatura, por exemplo).
+        levels = set(title_levels(plain_title))
+        if levels and levels <= {"estagio"} and relocation.after and today.isoformat()[:len(relocation.after)] < relocation.after:
+            return f"estágio em {job.location}: mudança só a partir de {relocation.after}"
         return None
     return f"fora das suas cidades: {job.location}"
 
 
+def _contract_problem(plain_title: str, profile: Profile) -> str | None:
+    if not profile.contract_types:
+        return None
+    found = [kind for kind, pattern in CONTRACTS.items() if pattern.search(plain_title)]
+    if found and not set(found) & set(profile.contract_types):
+        return f"tipo de contrato fora do perfil: {', '.join(found)}"
+    return None
+
+
 def _keyword_match(job: Job, plain_title: str, profile: Profile) -> bool:
-    if not profile.keywords.positive and not profile.stack:
+    title_terms = [*profile.keywords.positive, *profile.target_roles, *profile.role_synonyms]
+    if not title_terms and not profile.stack:
         return True
-    if any(_has_term(term, plain_title) for term in profile.keywords.positive):
+    if any(_has_term(term, plain_title) for term in title_terms):
         return True
     plain_description = strip_accents(job.description)
     return sum(_has_term(term, plain_description) for term in profile.stack) >= STACK_TERMS_IN_DESCRIPTION
 
 
-def evaluate(job: Job, profile: Profile) -> RuleResult:
+def evaluate(job: Job, profile: Profile, today: date | None = None) -> RuleResult:
     plain_title = strip_accents(job.title)
     plain_text = f"{plain_title}\n{strip_accents(job.description)}"
     for term in profile.dealbreakers:
@@ -127,7 +150,8 @@ def evaluate(job: Job, profile: Profile) -> RuleResult:
     for term in profile.keywords.negative:
         if _has_term(term, plain_title):
             return RuleResult(False, f"palavra negativa no título: {term}")
-    problem = _seniority_problem(plain_title, profile) or _location_problem(job, profile)
+    problem = (_seniority_problem(plain_title, profile) or _contract_problem(plain_title, profile)
+               or _location_problem(job, plain_title, profile, today or date.today()))
     if problem:
         return RuleResult(False, problem)
     years = years_required(job.description)
