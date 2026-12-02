@@ -9,7 +9,10 @@ Agente pessoal e local de candidaturas a vagas. Python, SQLite, Playwright e `cl
 
 ## Regras que o código não pode quebrar
 
-- Textos gerados usam só fatos de `config/profile.yaml` e `documents/`. Nada é inventado.
+- Textos gerados usam só fatos de `config/profile.yaml`, `config/facts.yaml` e `documents/`. Nada é inventado.
+- O jobbot não publica nem envia mensagens por conta própria: rascunhos (LinkedIn, posts, contatos) ficam em
+  `reports/` para o usuário revisar. LinkedIn não é acessado por automação.
+- Auditoria do currículo pergunta em vez de reescrever: ponto fraco de conteúdo vira pergunta ao usuário.
 - Testes e avaliações de empresas não são resolvidos: o jobbot detecta, avisa e gera material de treino.
 - O padrão é `dry-run`. Mudar de modo é decisão do usuário.
 - Nada de senhas em código, banco ou logs. Campo de senha faz o preenchimento parar. Segredos ficam em `.env`.

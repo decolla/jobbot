@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-763%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-841%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
@@ -50,8 +50,10 @@ flowchart LR
 
 ## O que ele nunca faz
 
-- Inventar fatos. Cartas e respostas usam só o que está em `config/profile.yaml` e `documents/`. Cada afirmação
-  passa por uma checagem de evidência antes de ser usada.
+- Inventar fatos. Cartas, respostas e rascunhos usam só o que está em `config/profile.yaml`,
+  `config/facts.yaml` (fatos que você confirmou) e `documents/`. Cada afirmação passa por uma checagem de
+  evidência antes de ser usada.
+- Publicar ou enviar mensagens por você. Rascunhos de LinkedIn e posts ficam no relatório para você revisar.
 - Resolver testes ou avaliações por você. Ele detecta, registra prazo e link, avisa e gera exercícios **de treino**.
 - Enviar sem você decidir. O modo padrão é `dry-run`; trocar de modo é decisão sua.
 - Ler, guardar ou digitar senhas. Login em portais é feito por você, no navegador. Campo de senha faz o
@@ -183,6 +185,49 @@ linhas mais relevantes primeiro, em um layout simples que sistemas de recrutamen
 
 Por padrão o anexo continua sendo o seu PDF original. Para anexar o adaptado, use `cv.upload_tailored: true` no
 `settings.yaml`; para não gerar, `cv.tailor: false`. Ideia do [career-ops](https://github.com/career-ops-hq/career-ops).
+
+## Auditoria do currículo e fatos confirmados
+
+`jobbot cv audit` gera `reports/cv-auditoria.md`, sem chamar o Claude. Ele não reescreve nada: aponta o problema,
+diz como corrigir (com o trecho LaTeX, quando o PDF vem do LaTeX) e transforma cada ponto fraco de conteúdo numa
+**pergunta** para você.
+
+- **Leitura por ATS**: o currículo é lido pelo pypdf (o leitor do jobbot) e, se estiver instalado, pelo Poppler
+  (`pdftotext`). O que aparece nos dois é problema do arquivo; o que aparece só no pypdf depende do leitor de cada
+  ATS. Confere títulos de seção partidos, termos da sua `stack` grudados ou ausentes, palavras quebradas com hífen,
+  acentos montados em pedaços (LaTeX sem `\usepackage[T1]{fontenc}`), páginas e imagens.
+- **Conteúdo**: cargo sem nível, bullets sem número, quantidades vagas ("milhares"), adjetivos sem prova, verbos de
+  autoria grande ("arquitetou"), resumo que promete mais do que a experiência mostra, projetos sem link.
+- **Consistência**: previsão de formatura, idiomas e links comparados com o perfil, e as versões em português e
+  inglês comparadas entre si (medidas diferentes para o mesmo resultado).
+- **Requisitos das vagas boas**: com vagas já pontuadas (`jobbot score`), lista os requisitos que as vagas acima do
+  `min_score` pedem e o currículo não mostra.
+
+A resposta a uma pergunta é um fato verdadeiro. Registre com:
+
+```bash
+uv run jobbot fact add "O sistema atende 1.200 usuários internos" --evidence https://github.com/voce/projeto
+uv run jobbot fact list
+uv run jobbot fact remove 1
+```
+
+O fato vai para `config/facts.yaml` (fora do git), entra no perfil junto com os `facts` do `profile.yaml` e passa a
+valer em cartas, respostas, histórias e mensagens. A evidência pode ser um link ou um arquivo (que precisa existir).
+Cada registro fica na tabela `events`.
+
+## Presença online
+
+`jobbot presence` gera `reports/presenca-online.md`:
+
+- **Rascunhos para o LinkedIn**: 3 headlines (até 220 caracteres), 2 textos para o Sobre (até 2.600) e 3 ideias de
+  post, em português e inglês. Passam pela mesma conferência das cartas: texto com termo, número ou evidência que não
+  esteja nos seus documentos é descartado e listado. Os limites são os do editor do LinkedIn, conferidos em fontes
+  públicas em 2026-12 (não numa página oficial).
+- **Checklist do LinkedIn**: o jobbot não acessa o LinkedIn (os termos proíbem automação); a lista é para você.
+- **Checklist do GitHub**: lido pela API pública, sem login: bio, website, README de perfil, descrição, README e
+  topics dos repositórios, atividade recente e forks. Os repositórios fixados não aparecem na API pública.
+
+`--no-drafts` gera só os checklists, sem chamar o Claude; `--no-github` não lê o GitHub.
 
 ## Fontes
 
@@ -349,6 +394,9 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot resolve <id>` | Fecha uma pendência |
 | `jobbot report` | Gera o relatório do dia |
 | `jobbot stories` | Gera suas histórias para entrevista |
+| `jobbot cv audit` | Auditoria do currículo em `reports/cv-auditoria.md` |
+| `jobbot fact add "<fato>" [--evidence E]` / `list` / `remove <n>` | Fatos verdadeiros que não estão no currículo |
+| `jobbot presence [--no-drafts] [--no-github]` | Rascunhos de LinkedIn e checklists em `reports/presenca-online.md` |
 | `jobbot run-daily` | Tudo em sequência |
 
 ## Auditoria
@@ -377,6 +425,11 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
   automático só foi testado com Greenhouse e Lever.
 - A detecção de ATS lê o HTML da página. Páginas que carregam as vagas por JavaScript ou bloqueiam robôs (403)
   ficam como "portal próprio" ou dão erro.
+- A auditoria do currículo foi calibrada com currículos feitos em LaTeX (pdfTeX). Em PDFs de Word ou Canva, as
+  checagens de leitura valem, mas os trechos de correção são genéricos. Os ajustes de LaTeX sugeridos são práticas
+  conhecidas, não testadas aqui: não há LaTeX instalado no ambiente de desenvolvimento.
+- Os rascunhos de LinkedIn são conferidos contra os seus documentos, mas o tom e a escolha do que destacar são do
+  Claude. Revise antes de usar.
 - Os países e regiões reconhecidos estão em `src/jobbot/geo.py`. Um país fora da lista não é reconhecido no local
   da vaga: a vaga passa para o Claude avaliar.
 
