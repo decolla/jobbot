@@ -289,3 +289,12 @@ def test_improvement_items_table_arrives_by_migration_on_old_databases(tmp_path)
     assert {"kind", "title", "title_key", "gaps_json", "detail_json", "status", "link", "created_at", "started_at",
             "done_at"} <= _columns(conn, "improvement_items")
     conn.close()
+
+
+def test_contact_tables_arrive_by_migration_on_old_databases(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert {"name", "company", "relation", "email", "status", "do_not_contact"} <= _columns(conn, "contacts")
+    assert {"contact_id", "job_id", "channel", "attempt", "sent_at", "replied_at"} <= _columns(conn, "outreach_messages")
+    conn.close()

@@ -7,13 +7,13 @@ import json
 import shlex
 import sys
 import traceback
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
-from jobbot import db, facts, gaps, pipeline, presence
+from jobbot import db, facts, gaps, outreach, pipeline, presence
 from jobbot.actions.followup import plan_followups
 from jobbot.actions.stories import build_stories, write_stories
 from jobbot.apply.text_tailor import build_facts
@@ -22,6 +22,7 @@ from jobbot.apply.base import Applier, ApplySummary, mark_done, recover_interrup
 from jobbot.apply.form_filler import login_interactively
 from jobbot.cv import audit as cv_audit
 from jobbot.llm import LLMError
+from jobbot.models import Job, match_key
 from jobbot.notify import notify
 from jobbot.notify.email import send_email
 from jobbot.notify.report import render_summary, write_report
@@ -353,6 +354,173 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_contact(args: argparse.Namespace) -> int:
+    root = project_root()
+    conn = open_db(root)
+    try:
+        if args.contact_command == "add":
+            contact_id, created = db.add_contact(conn, name=" ".join(args.name.split()), company=args.company,
+                                                 role=args.role, relation=args.relation, url=args.url,
+                                                 email=args.email, notes=args.notes)
+            if not created:
+                contact = db.get_contact(conn, contact_id)
+                optout = " Essa pessoa pediu para não ser contatada." if contact["do_not_contact"] else ""
+                print(f"Já registrado: #{contact_id} {contact['name']} ({contact['company']}).{optout}")
+                return 0
+            db.log_event(conn, "contact_added", payload={"contact_id": contact_id})
+            print(f"Contato #{contact_id} salvo: {args.name} ({args.company or 'sem empresa'}).")
+            return 0
+        if args.contact_command == "list":
+            contacts = db.list_contacts(conn)
+            for contact in contacts:
+                relation = outreach.RELATION_LABELS.get(contact["relation"], contact["relation"])
+                status = outreach.STATUS_LABELS.get(contact["status"], contact["status"])
+                optout = " | NÃO CONTATAR" if contact["do_not_contact"] else ""
+                print(f"#{contact['id']} {contact['name']} | {contact['company']} | {relation}"
+                      + (f" | {contact['role']}" if contact["role"] else "") + f" | {status}{optout}")
+            if not contacts:
+                print("Nenhum contato. Registre com: uv run jobbot contact add \"Nome\" --company \"Empresa\"")
+            return 0
+        contact = db.get_contact(conn, args.id)
+        if contact is None:
+            print(f"[ERRO] não existe o contato #{args.id} (veja jobbot contact list)", file=sys.stderr)
+            return 1
+        if args.contact_command == "delete":
+            db.delete_contact(conn, args.id)
+            db.log_event(conn, "contact_deleted", payload={"contact_id": args.id})
+            print(f"Contato #{args.id} apagado, com o histórico de mensagens. Os eventos guardam só o número.")
+            return 0
+        db.set_contact_optout(conn, args.id)
+        db.log_event(conn, "contact_optout", payload={"contact_id": args.id})
+        print(f"Contato #{args.id}: não contatar mais. Rascunhos e registros para essa pessoa ficam bloqueados.")
+        return 0
+    finally:
+        conn.close()
+
+
+def _careers_url(conn, profile, company: str) -> str:
+    key = match_key(company)
+    row = conn.execute("SELECT careers_url FROM companies WHERE name_key = ?", (key,)).fetchone()
+    if row and row["careers_url"]:
+        return row["careers_url"]
+    return next((target.careers_url for target in profile.target_companies
+                 if match_key(target.name) == key and target.careers_url), "")
+
+
+def _outreach_draft(args, root, settings, conn) -> int:
+    profile = load_profile(root)
+    row = db.get_job(conn, args.job_id)
+    if row is None:
+        print(f"[ERRO] não existe a vaga #{args.job_id}", file=sys.stderr)
+        return 1
+    min_score = settings.min_score if args.min_score is None else args.min_score
+    if row["score"] is None or row["score"] < min_score:
+        print(f"[ERRO] a vaga #{args.job_id} tem score {row['score']}, abaixo do mínimo {min_score}: abordagem gasta "
+              "o seu limite semanal. Para fazer mesmo assim, use --min-score.", file=sys.stderr)
+        return 1
+    contact = None
+    if args.contact is not None:
+        contact = db.get_contact(conn, args.contact)
+        if contact is None:
+            print(f"[ERRO] não existe o contato #{args.contact}", file=sys.stderr)
+            return 1
+        if contact["do_not_contact"]:
+            print(f"[ERRO] o contato #{args.contact} não quer ser contatado (opt-out).", file=sys.stderr)
+            return 1
+    job = Job.from_row(row)
+    if not job.description.strip():
+        print(f"[ERRO] a vaga #{args.job_id} está sem descrição: sem ela não há gancho para a mensagem.",
+              file=sys.stderr)
+        return 1
+    try:
+        result = outreach.build_drafts(job, _document_facts(root, profile), profile, pipeline.build_llm(settings),
+                                       settings.llm.writing_model, contact=contact)
+    except LLMError as exc:
+        print(f"[FALHA] Claude: {exc} (o relatório sai sem rascunhos)")
+        result = None
+    today = date.today()
+    text = outreach.render(job, args.job_id, row["score"], result, db.list_contacts(conn, job.company),
+                           outreach.week_usage(conn, today), settings, _careers_url(conn, profile, job.company),
+                           profile, today)
+    path = outreach.write_report(root, args.job_id, text)
+    if result is not None:
+        print(f"{len(result.drafts)} rascunho(s)"
+              + (f" | {len(result.dropped)} descartado(s) pela conferência" if result.dropped else ""))
+    print(f"Relatório: {path}")
+    return 0
+
+
+def _outreach_sent(args, settings, conn) -> int:
+    contact = db.get_contact(conn, args.contact_id)
+    if contact is None:
+        print(f"[ERRO] não existe o contato #{args.contact_id} (veja jobbot contact list)", file=sys.stderr)
+        return 1
+    if contact["do_not_contact"]:
+        print(f"[ERRO] o contato #{args.contact_id} não quer ser contatado (opt-out): nada foi registrado.",
+              file=sys.stderr)
+        return 1
+    if args.job is not None and db.get_job(conn, args.job) is None:
+        print(f"[ERRO] não existe a vaga #{args.job}", file=sys.stderr)
+        return 1
+    config, today = settings.outreach, date.today()
+    messages = db.contact_messages(conn, args.contact_id)
+    warnings = []
+    if contact["status"] != "replied" and len(messages) >= config.max_messages:
+        warnings.append(f"o contato #{args.contact_id} já tinha {len(messages)} mensagem(ns) sem resposta; a "
+                        "cadência para aqui")
+    usage = outreach.week_usage(conn, today)
+    if not messages and usage >= config.weekly_limit:
+        warnings.append(f"limite semanal de abordagens novas passou: {usage + 1} de {config.weekly_limit}")
+    attempt = db.add_outreach_message(conn, args.contact_id, channel=args.channel, kind=args.kind, job_id=args.job)
+    db.log_event(conn, "outreach_sent", job_id=args.job, payload={
+        "contact_id": args.contact_id, "channel": args.channel, "attempt": attempt, "kind": args.kind})
+    print(f"Registrado: mensagem {attempt} para o contato #{args.contact_id} por {args.channel}.")
+    for warning in warnings:
+        print(f"[AVISO] {warning}.")
+    if contact["status"] != "replied" and attempt < config.max_messages:
+        follow = today + timedelta(days=config.followup_after_days)
+        print(f"Sem resposta, o follow-up é a partir de {follow.strftime('%d/%m')} (jobbot outreach due).")
+    return 0
+
+
+def cmd_outreach(args: argparse.Namespace) -> int:
+    root = project_root()
+    settings = load_settings(root)
+    conn = open_db(root)
+    try:
+        if args.outreach_command == "draft":
+            return _outreach_draft(args, root, settings, conn)
+        if args.outreach_command == "sent":
+            return _outreach_sent(args, settings, conn)
+        if args.outreach_command == "replied":
+            if db.get_contact(conn, args.contact_id) is None:
+                print(f"[ERRO] não existe o contato #{args.contact_id}", file=sys.stderr)
+                return 1
+            db.mark_replied(conn, args.contact_id)
+            db.log_event(conn, "outreach_replied", payload={"contact_id": args.contact_id})
+            print(f"Contato #{args.contact_id}: respondeu. Daqui em diante é conversa: sem cadência nem limite.")
+            return 0
+        today = date.today()
+        print(f"Esta semana: {outreach.week_usage(conn, today)} de {settings.outreach.weekly_limit} abordagens novas.")
+        items = outreach.due_contacts(conn, settings, today)
+        due = [item for item in items if item.step.action == "due"]
+        stopped = [item for item in items if item.step.action == "stop"]
+        for item in due:
+            last = item.messages[-1]
+            job = f" --job {last['job_id']}" if last["job_id"] else ""
+            print(f"Follow-up {item.step.attempt} para #{item.contact['id']} ({item.contact['company']}): última "
+                  f"mensagem em {last['sent_at'][:10]} por {last['channel']}. Rascunho na seção \"Retomada\" do "
+                  f"relatório da vaga; depois: jobbot outreach sent {item.contact['id']} --channel {last['channel']}{job}")
+        for item in stopped:
+            print(f"#{item.contact['id']} ({item.contact['company']}): {len(item.messages)} mensagens sem resposta. "
+                  "Fim da cadência: marcado sem resposta.")
+        if not due:
+            print("Nenhum follow-up vencido.")
+        return 0
+    finally:
+        conn.close()
+
+
 def cmd_presence(args: argparse.Namespace) -> int:
     root = project_root()
     settings = load_settings(root)
@@ -651,6 +819,39 @@ def build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=description)
         command.add_argument("id", type=int)
         command.set_defaults(func=func)
+
+    contact_parser = commands.add_parser("contact", help="pessoas para networking (ficam só no banco)")
+    contact_commands = contact_parser.add_subparsers(dest="contact_command", required=True)
+    add_contact = contact_commands.add_parser("add", help="registra uma pessoa")
+    add_contact.add_argument("name")
+    add_contact.add_argument("--company", default="")
+    add_contact.add_argument("--role", default="", help="cargo da pessoa")
+    add_contact.add_argument("--relation", default="other", choices=db.CONTACT_RELATIONS,
+                             help="recruiter, manager, team, alumni ou other")
+    add_contact.add_argument("--url", default="", help="onde você encontrou (perfil, página da empresa)")
+    add_contact.add_argument("--email", default="", help="só e-mail público ou dado pela pessoa")
+    add_contact.add_argument("--notes", default="")
+    contact_commands.add_parser("list", help="contatos e o estado de cada um")
+    for name, text in (("delete", "apaga a pessoa e o histórico (de fato)"), ("optout", "não contatar mais")):
+        sub = contact_commands.add_parser(name, help=text)
+        sub.add_argument("id", type=int)
+    contact_parser.set_defaults(func=cmd_contact)
+
+    outreach_parser = commands.add_parser("outreach", help="abordagens: rascunhos, registro e follow-up")
+    outreach_commands = outreach_parser.add_subparsers(dest="outreach_command", required=True)
+    draft_parser = outreach_commands.add_parser("draft", help="quem procurar e rascunhos para uma vaga")
+    draft_parser.add_argument("job_id", type=int)
+    draft_parser.add_argument("--contact", type=int, default=None, help="contato que vai ler (opcional)")
+    draft_parser.add_argument("--min-score", type=int, default=None, help="padrão: min_score do settings")
+    sent_parser = outreach_commands.add_parser("sent", help="registra uma mensagem que você enviou")
+    sent_parser.add_argument("contact_id", type=int)
+    sent_parser.add_argument("--channel", required=True, choices=("email", "linkedin"))
+    sent_parser.add_argument("--job", type=int, default=None)
+    sent_parser.add_argument("--kind", default="", choices=("", *outreach.KINDS))
+    replied_parser = outreach_commands.add_parser("replied", help="a pessoa respondeu")
+    replied_parser.add_argument("contact_id", type=int)
+    outreach_commands.add_parser("due", help="follow-ups vencidos e o limite da semana")
+    outreach_parser.set_defaults(func=cmd_outreach)
 
     gaps_parser = commands.add_parser("gaps", help="lacunas das vagas avaliadas e plano de melhoria")
     gaps_parser.add_argument("--min-score", type=int, default=None,

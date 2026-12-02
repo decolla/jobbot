@@ -87,3 +87,9 @@ followups:
   enabled: true
   after_days: 7
   max_attempts: 2
+
+# Networking (jobbot outreach). Quem envia é você; o jobbot conta, lembra do follow-up e avisa do limite.
+outreach:
+  weekly_limit: 5  # pessoas novas por semana (segunda a domingo)
+  followup_after_days: 6
+  max_messages: 2  # por pessoa, sem resposta; depois para

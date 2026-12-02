@@ -145,6 +145,38 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
         )""",
         "CREATE INDEX idx_improvement_items_status ON improvement_items(status)",
     ]),
+    # 4: networking (jobbot contact e outreach). Os nomes ficam só aqui: delete apaga a pessoa e as mensagens.
+    # contacts.status: new | contacted | replied | no_response.
+    (4, [
+        """CREATE TABLE contacts (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL,
+            company TEXT NOT NULL DEFAULT '',
+            company_key TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT '',
+            relation TEXT NOT NULL DEFAULT 'other',
+            url TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new',
+            do_not_contact INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (name_key, company_key)
+        )""",
+        """CREATE TABLE outreach_messages (
+            id INTEGER PRIMARY KEY,
+            contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+            job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+            channel TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT '',
+            attempt INTEGER NOT NULL,
+            sent_at TEXT NOT NULL,
+            replied_at TEXT
+        )""",
+        "CREATE INDEX idx_outreach_messages_contact ON outreach_messages(contact_id)",
+    ]),
 ]
 
 
@@ -546,3 +578,82 @@ def set_improvement_status(conn: sqlite3.Connection, item_id: int, status: str, 
            WHERE id = ?""",
         (status, status, stamp, status, stamp, link, link, item_id),
     )
+
+
+# Networking
+
+CONTACT_RELATIONS = ("recruiter", "manager", "team", "alumni", "other")
+
+
+def add_contact(conn: sqlite3.Connection, name: str, company: str = "", role: str = "", relation: str = "other",
+                url: str = "", email: str = "", notes: str = "") -> tuple[int, bool]:
+    """Registra a pessoa. Retorna (id, criado); o mesmo nome na mesma empresa não entra de novo."""
+    name_key, company_key = match_key(name), match_key(company)
+    row = conn.execute("SELECT id FROM contacts WHERE name_key = ? AND company_key = ?", (name_key, company_key)).fetchone()
+    if row:
+        return row["id"], False
+    now = _now()
+    cursor = conn.execute(
+        """INSERT INTO contacts (name, name_key, company, company_key, role, relation, url, email, notes,
+                                 created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (name, name_key, company, company_key, role, relation, url, email, notes, now, now),
+    )
+    return cursor.lastrowid, True
+
+
+def list_contacts(conn: sqlite3.Connection, company: str | None = None) -> list[sqlite3.Row]:
+    if company is not None:
+        return conn.execute("SELECT * FROM contacts WHERE company_key = ? ORDER BY name_key",
+                            (match_key(company),)).fetchall()
+    return conn.execute("SELECT * FROM contacts ORDER BY company_key, name_key").fetchall()
+
+
+def get_contact(conn: sqlite3.Connection, contact_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+
+
+def delete_contact(conn: sqlite3.Connection, contact_id: int) -> bool:
+    """Apaga de fato: a pessoa e o histórico de mensagens (ON DELETE CASCADE)."""
+    return conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,)).rowcount == 1
+
+
+def set_contact_status(conn: sqlite3.Connection, contact_id: int, status: str) -> None:
+    conn.execute("UPDATE contacts SET status = ?, updated_at = ? WHERE id = ?", (status, _now(), contact_id))
+
+
+def set_contact_optout(conn: sqlite3.Connection, contact_id: int) -> None:
+    conn.execute("UPDATE contacts SET do_not_contact = 1, updated_at = ? WHERE id = ?", (_now(), contact_id))
+
+
+def contact_messages(conn: sqlite3.Connection, contact_id: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM outreach_messages WHERE contact_id = ? ORDER BY id", (contact_id,)).fetchall()
+
+
+def add_outreach_message(conn: sqlite3.Connection, contact_id: int, channel: str, kind: str = "",
+                         job_id: int | None = None, sent_at: str | None = None) -> int:
+    """Registra uma mensagem que você enviou. Retorna o número da tentativa."""
+    with transaction(conn):
+        attempt = conn.execute("SELECT COUNT(*) FROM outreach_messages WHERE contact_id = ?",
+                               (contact_id,)).fetchone()[0] + 1
+        conn.execute(
+            """INSERT INTO outreach_messages (contact_id, job_id, channel, kind, attempt, sent_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (contact_id, job_id, channel, kind, attempt, sent_at or _now()),
+        )
+        conn.execute("UPDATE contacts SET status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END, "
+                     "updated_at = ? WHERE id = ?", (_now(), contact_id))
+    return attempt
+
+
+def mark_replied(conn: sqlite3.Connection, contact_id: int) -> None:
+    with transaction(conn):
+        conn.execute("UPDATE outreach_messages SET replied_at = ? WHERE id = (SELECT MAX(id) FROM outreach_messages "
+                     "WHERE contact_id = ?) AND replied_at IS NULL", (_now(), contact_id))
+        conn.execute("UPDATE contacts SET status = 'replied', updated_at = ? WHERE id = ?", (_now(), contact_id))
+
+
+def count_first_messages(conn: sqlite3.Connection, start: str, end: str) -> int:
+    """Abordagens novas (primeira mensagem para a pessoa) entre start (inclusive) e end (exclusive)."""
+    return conn.execute("SELECT COUNT(*) FROM outreach_messages WHERE attempt = 1 AND sent_at >= ? AND sent_at < ?",
+                        (start, end)).fetchone()[0]

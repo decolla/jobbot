@@ -208,6 +208,14 @@ class FollowupSettings(_Strict):
     max_attempts: int = Field(default=2, ge=0)
 
 
+class OutreachSettings(_Strict):
+    """Abordagens de networking: quem envia é você; o jobbot conta e avisa."""
+
+    weekly_limit: int = Field(default=5, ge=0)  # pessoas novas por semana (seg a dom)
+    followup_after_days: int = Field(default=6, ge=1)
+    max_messages: int = Field(default=2, ge=1)  # por pessoa, sem resposta; depois para
+
+
 class Settings(_Strict):
     mode: Literal["dry-run", "approval", "auto"] = "dry-run"
     min_score: int = Field(default=70, ge=0, le=100)
@@ -221,6 +229,7 @@ class Settings(_Strict):
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     auto_reply: AutoReplySettings = Field(default_factory=AutoReplySettings)
     followups: FollowupSettings = Field(default_factory=FollowupSettings)
+    outreach: OutreachSettings = Field(default_factory=OutreachSettings)
     cv: CVSettings = Field(default_factory=CVSettings)
 
 
