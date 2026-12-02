@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from jobbot import db, pipeline
+from jobbot import db, facts, pipeline
 from jobbot.actions.followup import plan_followups
 from jobbot.actions.stories import build_stories, write_stories
 from jobbot.apply.text_tailor import build_facts
@@ -431,6 +431,46 @@ def cmd_cv(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fact(args: argparse.Namespace) -> int:
+    root = project_root()
+    load_profile(root)  # falha cedo se o perfil ou o facts.yaml estiverem inválidos
+    try:
+        if args.action == "add":
+            fact, created = facts.add_fact(root, args.text, args.evidence or "")
+        elif args.action == "remove":
+            fact = facts.remove_fact(root, args.number)
+        else:
+            entries = facts.load_facts(root)
+            for number, entry in enumerate(entries, start=1):
+                evidence = f" | evidência: {entry.evidence}" if entry.evidence else " | sem evidência"
+                print(f"{number}. {entry.text}{evidence} | {entry.added}")
+            if not entries:
+                print('Nenhum fato confirmado. Use jobbot fact add "<fato>" --evidence <link ou arquivo>.')
+            print("Os facts do profile.yaml continuam valendo junto com estes.")
+            return 0
+    except ConfigError as exc:
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 1
+    conn = open_db(root)
+    try:
+        if args.action == "remove":
+            db.log_event(conn, "fact_removed", payload={"text": fact.text})
+            print(f"Fato {args.number} apagado: {fact.text}")
+            return 0
+        if not created:
+            print(f"Esse fato já está registrado: {fact.text}")
+            return 0
+        db.log_event(conn, "fact_added", payload={"text": fact.text, "evidence": fact.evidence})
+    finally:
+        conn.close()
+    print(f"Fato salvo em {facts.facts_path(root)}: {fact.text}")
+    print("A partir de agora ele vale como verdade em cartas, respostas, histórias e mensagens. "
+          "Confira se está exato; se não estiver, jobbot fact remove <número>.")
+    if not fact.evidence:
+        print("Sem evidência: guarde um link ou arquivo que comprove e registre com --evidence.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jobbot", description="Agente pessoal de candidaturas a vagas")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -469,6 +509,16 @@ def build_parser() -> argparse.ArgumentParser:
     cv_actions = cv_parser.add_subparsers(dest="action", required=True)
     cv_actions.add_parser("audit", help="gera reports/cv-auditoria.md com problemas e perguntas")
     cv_parser.set_defaults(func=cmd_cv)
+
+    fact_parser = commands.add_parser("fact", help="fatos verdadeiros que não estão no currículo")
+    fact_actions = fact_parser.add_subparsers(dest="action", required=True)
+    fact_add = fact_actions.add_parser("add", help="registra um fato confirmado por você")
+    fact_add.add_argument("text")
+    fact_add.add_argument("--evidence", help="link ou arquivo que comprova o fato")
+    fact_actions.add_parser("list", help="lista os fatos confirmados")
+    fact_remove = fact_actions.add_parser("remove", help="apaga um fato pelo número da lista")
+    fact_remove.add_argument("number", type=int)
+    fact_parser.set_defaults(func=cmd_fact)
 
     company_parser = commands.add_parser("company", help="empresas-alvo: detecta o sistema de vagas e acompanha")
     company_actions = company_parser.add_subparsers(dest="action", required=True)

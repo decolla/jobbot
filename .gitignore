@@ -17,3 +17,6 @@ dist/
 
 # Preferências locais sobre config/settings.yaml
 config/settings.local.yaml
+
+# Fatos confirmados por você (jobbot fact add)
+config/facts.yaml

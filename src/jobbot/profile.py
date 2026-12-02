@@ -281,7 +281,13 @@ def deep_merge(base: dict, override: dict) -> dict:
 
 
 def load_profile(root: Path | None = None) -> Profile:
-    return _load_yaml_model((root or project_root()) / "config" / "profile.yaml", Profile)
+    """profile.yaml mais os fatos confirmados em config/facts.yaml (jobbot fact add)."""
+    from jobbot.facts import merged_facts  # facts.py usa este módulo
+
+    root = root or project_root()
+    profile = _load_yaml_model(root / "config" / "profile.yaml", Profile)
+    facts = merged_facts(profile.facts, root)
+    return profile.model_copy(update={"facts": facts}) if facts != profile.facts else profile
 
 
 def load_settings(root: Path | None = None) -> Settings:
