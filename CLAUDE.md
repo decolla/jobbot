@@ -13,6 +13,8 @@ Agente pessoal e local de candidaturas a vagas. Python, SQLite, Playwright e `cl
 - O jobbot não publica nem envia mensagens por conta própria: rascunhos (LinkedIn, posts, contatos) ficam em
   `reports/` para o usuário revisar. LinkedIn não é acessado por automação.
 - Auditoria do currículo pergunta em vez de reescrever: ponto fraco de conteúdo vira pergunta ao usuário.
+- Plano de melhoria é sugestão, não fato: só vale nos textos depois de feito e registrado com `jobbot fact add`.
+  `jobbot plan scaffold` só cria pasta fora do repositório.
 - Testes e avaliações de empresas não são resolvidos: o jobbot detecta, avisa e gera material de treino.
 - O padrão é `dry-run`. Mudar de modo é decisão do usuário.
 - Nada de senhas em código, banco ou logs. Campo de senha faz o preenchimento parar. Segredos ficam em `.env`.

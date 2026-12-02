@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-841%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-871%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
@@ -229,6 +229,36 @@ Cada registro fica na tabela `events`.
 
 `--no-drafts` gera só os checklists, sem chamar o Claude; `--no-github` não lê o GitHub.
 
+## Lacunas e plano de melhoria
+
+`jobbot gaps` lê as avaliações guardadas pelo `jobbot score` e gera `reports/plano-de-melhoria.md`:
+
+- **Lacunas**: os requisitos que você não atende ou atende em parte, nas vagas com score a partir de 40
+  (`--min-score` muda). Peso = importância do requisito × score da vaga; "em parte" vale metade e cada vaga conta
+  uma vez por lacuna. As vagas quase boas pesam porque uma lacuna fechada pode fazer a vaga passar do
+  `min_score`. Requisitos que pedem a mesma coisa com outras palavras são juntados pelo Claude; o código confere
+  os números que ele devolve.
+- **Projetos**: para as 5 maiores lacunas, de 3 a 5 projetos de até 2 semanas, com problema, escopo, stack,
+  critérios de pronto, como mostrar e a linha para o currículo **depois de pronto**, com `[N]` no lugar de cada
+  número a medir. Sugestão que não fecha uma lacuna da lista ou passa de 2 semanas é descartada; número na linha
+  do currículo é removido; trecho citado como "você já fez" precisa estar nos seus documentos. Com `weekly_hours`
+  no perfil, o relatório mostra as horas de cada projeto.
+- **Cursos**: até 4, só com nome e provedor, sem link (o Claude erra links). Confira link, custo e validade.
+
+Acompanhamento, na tabela `improvement_items` (cada mudança fica em `events`):
+
+```bash
+uv run jobbot plan list
+uv run jobbot plan start 7
+uv run jobbot plan scaffold 7 ~/projetos/pipeline-aws   # README, docs/decisoes.md e .gitignore; só fora deste repositório
+uv run jobbot plan done 7 --link https://github.com/voce/pipeline-aws
+uv run jobbot plan drop 8
+```
+
+O `plan done` mostra o `jobbot fact add` para registrar o resultado com os números reais: só então o projeto
+passa a valer em currículo, cartas e mensagens. Rodar `jobbot gaps` de novo troca as sugestões não começadas;
+o que está em andamento, concluído ou descartado fica. `--no-llm` só recalcula as lacunas.
+
 ## Fontes
 
 | Fonte | Padrão | Como |
@@ -397,6 +427,8 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot cv audit` | Auditoria do currículo em `reports/cv-auditoria.md` |
 | `jobbot fact add "<fato>" [--evidence E]` / `list` / `remove <n>` | Fatos verdadeiros que não estão no currículo |
 | `jobbot presence [--no-drafts] [--no-github]` | Rascunhos de LinkedIn e checklists em `reports/presenca-online.md` |
+| `jobbot gaps [--min-score N] [--no-llm]` | Lacunas das vagas avaliadas e plano em `reports/plano-de-melhoria.md` |
+| `jobbot plan list` / `start` / `done <id> [--link L]` / `drop` / `scaffold <id> <pasta>` | Acompanha o plano de melhoria |
 | `jobbot run-daily` | Tudo em sequência |
 
 ## Auditoria
@@ -428,6 +460,9 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
 - A auditoria do currículo foi calibrada com currículos feitos em LaTeX (pdfTeX). Em PDFs de Word ou Canva, as
   checagens de leitura valem, mas os trechos de correção são genéricos. Os ajustes de LaTeX sugeridos são práticas
   conhecidas, não testadas aqui: não há LaTeX instalado no ambiente de desenvolvimento.
+- As lacunas dependem das avaliações do Claude (`jobbot score`): com poucas vagas avaliadas, o peso diz pouco.
+  O agrupamento de requisitos parecidos e as sugestões de projeto e curso também são do Claude; o código confere
+  a forma (lacuna da lista, prazo, números, trechos citados), não a qualidade da ideia.
 - Os rascunhos de LinkedIn são conferidos contra os seus documentos, mas o tom e a escolha do que destacar são do
   Claude. Revise antes de usar.
 - Os países e regiões reconhecidos estão em `src/jobbot/geo.py`. Um país fora da lista não é reconhecido no local
