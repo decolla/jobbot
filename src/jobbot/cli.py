@@ -6,6 +6,9 @@ import argparse
 import sys
 import traceback
 from datetime import date
+from urllib.parse import urlsplit
+
+import httpx
 
 from jobbot import db, pipeline
 from jobbot.actions.followup import plan_followups
@@ -27,6 +30,9 @@ from jobbot.profile import (
     project_root,
     read_document_text,
 )
+from jobbot.sources import build_sources
+from jobbot.sources.ats import detect
+from jobbot.sources.base import SourceError
 from jobbot.tracking.mailbox import Mailbox, MailboxError
 from jobbot.tracking.status_checker import check_open_jobs, run_tracking
 
@@ -57,9 +63,9 @@ def _print_apply_summary(mode: str, summary: ApplySummary) -> None:
 def cmd_search(args: argparse.Namespace) -> int:
     root = project_root()
     settings = load_settings(root)
-    sources = pipeline.build_enabled_sources(settings)
     conn = open_db(root)
     try:
+        sources = pipeline.build_enabled_sources(settings, db.monitored_companies(conn))
         summary = pipeline.run_search(conn, sources)
     finally:
         conn.close()
@@ -77,9 +83,8 @@ def cmd_score(args: argparse.Namespace) -> int:
     profile = load_profile(root)
     conn = open_db(root)
     try:
-        summary = pipeline.run_score(
-            conn, settings, profile, root, pipeline.build_llm(settings), pipeline.build_enabled_sources(settings)
-        )
+        sources = pipeline.build_enabled_sources(settings, db.monitored_companies(conn))
+        summary = pipeline.run_score(conn, settings, profile, root, pipeline.build_llm(settings), sources)
     finally:
         conn.close()
     print(
@@ -320,6 +325,74 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 1 if any(i.level == "error" for i in issues) else 0
 
 
+def _add_company(conn, settings, url: str, name: str | None) -> int:
+    """Detecta o ATS da empresa, confere que a fonte funciona e registra. Nada é gravado se a conferência falhar."""
+    http = pipeline.build_http(settings)
+    try:
+        found = detect(url, http)
+    except SourceError as exc:
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 1
+    open_jobs = None
+    if found.supported:
+        source = build_sources({}, http, extra={found.ats: [found.slug]})[0]
+        try:
+            open_jobs = len(source.fetch_jobs())
+        except (SourceError, httpx.HTTPError, ValueError) as exc:
+            print(f"[ERRO] {found.ats}/{found.slug}: {exc}", file=sys.stderr)
+            return 1
+        if source.warnings:
+            print(f"[ERRO] {'; '.join(source.warnings)}", file=sys.stderr)
+            return 1
+    name = name or found.slug or urlsplit(url).netloc
+    company_id, created = db.add_company(conn, name, url, found.ats, found.slug, found.supported, found.note)
+    where = f"{found.ats}/{found.slug}" if found.slug else found.ats
+    if not created:
+        print(f"{name} já está na lista (empresa {company_id}).")
+        return 0
+    db.log_event(conn, "company_added",
+                 payload={"name": name, "ats": found.ats, "slug": found.slug, "monitored": found.supported})
+    if found.supported:
+        print(f"{name}: {where} monitorada; {open_jobs} vaga(s) abertas agora. Entra no próximo jobbot search.")
+    else:
+        print(f"{name}: {where} não é monitorada: {found.note}.")
+    return 0
+
+
+def cmd_company(args: argparse.Namespace) -> int:
+    root = project_root()
+    settings = load_settings(root)
+    conn = open_db(root)
+    try:
+        if args.action == "add":
+            return _add_company(conn, settings, args.url, args.name)
+        if args.action == "sync":
+            failed = 0
+            for company in load_profile(root).target_companies:
+                if not company.careers_url:
+                    print(f"{company.name}: sem careers_url no profile.yaml; acrescente a página de carreiras para detectar.")
+                    continue
+                failed += _add_company(conn, settings, company.careers_url, company.name)
+            return 1 if failed else 0
+        if args.action == "remove":
+            if not db.remove_company(conn, args.id):
+                print(f"[ERRO] empresa {args.id} não existe", file=sys.stderr)
+                return 1
+            db.log_event(conn, "company_removed", payload={"company": args.id})
+            print(f"Empresa {args.id} removida da lista.")
+            return 0
+        rows = db.list_companies(conn)
+        for row in rows:
+            where = f"{row['ats']}/{row['slug']}" if row["slug"] else row["ats"]
+            state = "monitorada" if row["monitored"] else f"manual: {row['note']}"
+            print(f"#{row['id']} {row['name']} | {where} | {state}")
+        if not rows:
+            print("Nenhuma empresa na lista. Use jobbot company add <url-da-página-de-carreiras>.")
+        return 0
+    finally:
+        conn.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jobbot", description="Agente pessoal de candidaturas a vagas")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -353,6 +426,17 @@ def build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=description)
         command.add_argument("id", type=int)
         command.set_defaults(func=func)
+
+    company_parser = commands.add_parser("company", help="empresas-alvo: detecta o sistema de vagas e acompanha")
+    company_actions = company_parser.add_subparsers(dest="action", required=True)
+    company_add = company_actions.add_parser("add", help="acrescenta pela URL da página de carreiras")
+    company_add.add_argument("url")
+    company_add.add_argument("--name", help="nome da empresa (padrão: o nome no sistema de vagas)")
+    company_actions.add_parser("list", help="lista as empresas e se são monitoradas")
+    company_actions.add_parser("sync", help="acrescenta as target_companies do profile.yaml que têm careers_url")
+    company_remove = company_actions.add_parser("remove", help="tira da lista")
+    company_remove.add_argument("id", type=int)
+    company_parser.set_defaults(func=cmd_company)
 
     login_parser = commands.add_parser("login", help="abre o navegador para você entrar em um portal")
     login_parser.add_argument("url")

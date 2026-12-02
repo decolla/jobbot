@@ -10,7 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from jobbot.models import Job
+from jobbot.models import Job, match_key
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -112,7 +112,23 @@ LEGACY_COLUMNS = {"jobs": {"evaluation_json": "TEXT"}, "action_items": {"complet
 
 # Versão 1 é o SCHEMA acima mais LEGACY_COLUMNS. Daqui em diante, cada mudança entra no fim desta lista como
 # (versão, comandos), e nunca se altera uma migração já publicada: bancos de quem já rodou não a repetem.
-MIGRATIONS: list[tuple[int, list[str]]] = []
+MIGRATIONS: list[tuple[int, list[str]]] = [
+    # 2: empresas-alvo (jobbot company add). monitored = o ATS tem fonte no jobbot; note explica quando não tem.
+    (2, [
+        """CREATE TABLE companies (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL UNIQUE,
+            careers_url TEXT NOT NULL DEFAULT '',
+            ats TEXT NOT NULL,
+            slug TEXT NOT NULL DEFAULT '',
+            monitored INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '',
+            added_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX idx_companies_ats_slug ON companies(ats, slug)",
+    ]),
+]
 
 
 def _latest_version() -> int:
@@ -433,3 +449,36 @@ def mark_message_seen(conn: sqlite3.Connection, message_id: str) -> bool:
         "INSERT OR IGNORE INTO seen_messages (message_id, seen_at) VALUES (?, ?)", (message_id, _now())
     )
     return cursor.rowcount == 1
+
+
+def add_company(conn: sqlite3.Connection, name: str, careers_url: str, ats: str, slug: str, monitored: bool,
+                note: str = "") -> tuple[int, bool]:
+    """Registra a empresa-alvo. Retorna (id, criada); a mesma empresa ou o mesmo board não entram de novo."""
+    key = match_key(name)
+    row = conn.execute("SELECT id FROM companies WHERE name_key = ?", (key,)).fetchone()
+    if row is None and slug:
+        row = conn.execute("SELECT id FROM companies WHERE ats = ? AND slug = ?", (ats, slug)).fetchone()
+    if row:
+        return row["id"], False
+    cursor = conn.execute(
+        """INSERT INTO companies (name, name_key, careers_url, ats, slug, monitored, note, added_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (name, key, careers_url, ats, slug, int(monitored), note, _now()),
+    )
+    return cursor.lastrowid, True
+
+
+def list_companies(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM companies ORDER BY name_key").fetchall()
+
+
+def remove_company(conn: sqlite3.Connection, company_id: int) -> bool:
+    return conn.execute("DELETE FROM companies WHERE id = ?", (company_id,)).rowcount == 1
+
+
+def monitored_companies(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """ATS -> nomes das empresas nele, para as fontes acompanharem além do que está em settings.yaml."""
+    found: dict[str, list[str]] = {}
+    for row in conn.execute("SELECT ats, slug FROM companies WHERE monitored = 1 ORDER BY id"):
+        found.setdefault(row["ats"], []).append(row["slug"])
+    return found

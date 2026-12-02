@@ -246,3 +246,37 @@ def test_database_from_newer_jobbot_is_refused(tmp_path):
     newer.close()
     with pytest.raises(db.SchemaError, match="mais nova"):
         db.connect(path)
+
+
+def test_companies_table_arrives_by_migration_on_old_databases(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert {"name", "careers_url", "ats", "slug", "monitored", "note", "added_at"} <= _columns(conn, "companies")
+    conn.close()
+
+
+def test_add_company_and_list_monitored_slugs_by_ats(conn):
+    db.add_company(conn, "iFood", "https://carreiras.ifood.com.br/", "greenhouse", "ifoodcarreiras", True)
+    db.add_company(conn, "Nubank", "https://nu.com/pt/carreiras", "ashby", "nubank", False, note="robots.txt")
+    db.add_company(conn, "Hugging Face", "", "workable", "huggingface", True)
+    assert db.monitored_companies(conn) == {"greenhouse": ["ifoodcarreiras"], "workable": ["huggingface"]}
+    assert [row["name"] for row in db.list_companies(conn)] == ["Hugging Face", "iFood", "Nubank"]
+
+
+def test_same_company_is_not_added_twice(conn):
+    first, created = db.add_company(conn, "iFood", "", "greenhouse", "ifoodcarreiras", True)
+    second, again = db.add_company(conn, "IFOOD", "", "greenhouse", "ifoodcarreiras", True)
+    assert (second, created, again) == (first, True, False)
+
+
+def test_same_board_under_another_name_is_not_added_twice(conn):
+    first, _ = db.add_company(conn, "iFood", "", "greenhouse", "ifoodcarreiras", True)
+    assert db.add_company(conn, "iFood Carreiras", "", "greenhouse", "ifoodcarreiras", True) == (first, False)
+
+
+def test_remove_company(conn):
+    company_id, _ = db.add_company(conn, "iFood", "", "greenhouse", "ifoodcarreiras", True)
+    assert db.remove_company(conn, company_id) is True
+    assert db.remove_company(conn, company_id) is False
+    assert db.monitored_companies(conn) == {}

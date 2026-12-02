@@ -52,7 +52,7 @@ def test_source_warnings_are_logged(conn):
 
 
 def test_search_command_prints_summary(project, capsys, monkeypatch):
-    monkeypatch.setattr(pipeline, "build_enabled_sources", lambda settings: [FakeSource("lever", [_job(1)])])
+    monkeypatch.setattr(pipeline, "build_enabled_sources", lambda settings, companies=None: [FakeSource("lever", [_job(1)])])
     assert main(["search"]) == 0
     out = capsys.readouterr().out
     assert "lever" in out and "1 nova" in out
@@ -60,6 +60,6 @@ def test_search_command_prints_summary(project, capsys, monkeypatch):
 
 def test_search_command_fails_when_every_source_fails(project, capsys, monkeypatch):
     monkeypatch.setattr(
-        pipeline, "build_enabled_sources", lambda settings: [FakeSource("lever", error=SourceBlocked("HTTP 403"))]
+        pipeline, "build_enabled_sources", lambda settings, companies=None: [FakeSource("lever", error=SourceBlocked("HTTP 403"))]
     )
     assert main(["search"]) == 1

@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def offline(monkeypatch):
     """Sem fontes, sem Claude e sem rede: só a orquestração do run-daily."""
-    monkeypatch.setattr(pipeline, "build_enabled_sources", lambda settings: [])
+    monkeypatch.setattr(pipeline, "build_enabled_sources", lambda settings, companies=None: [])
     monkeypatch.setattr(pipeline, "build_llm", lambda settings: None)
     transport = httpx.MockTransport(lambda request: httpx.Response(404))
     monkeypatch.setattr(pipeline, "build_http", lambda settings: PoliteClient(0, 0, transport=transport, sleep=lambda _: None))

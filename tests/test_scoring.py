@@ -191,7 +191,7 @@ def test_score_command_reports_counts(project, capsys, monkeypatch):
     db.upsert_job(conn, _job())
     conn.close()
     monkeypatch.setattr(pipeline, "build_llm", lambda settings: FakeLLM(ScoreResult(score=90, reason="ok")))
-    monkeypatch.setattr(pipeline, "build_enabled_sources", lambda settings: [])
+    monkeypatch.setattr(pipeline, "build_enabled_sources", lambda settings, companies=None: [])
     assert main(["score"]) == 0
     assert "1 aprovada" in capsys.readouterr().out
 

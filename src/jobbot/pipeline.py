@@ -28,8 +28,9 @@ def build_http(settings: Settings) -> PoliteClient:
     return PoliteClient(settings.http.min_delay_seconds, settings.http.max_delay_seconds)
 
 
-def build_enabled_sources(settings: Settings) -> list[Source]:
-    return build_sources(settings.sources, build_http(settings))
+def build_enabled_sources(settings: Settings, companies: dict[str, list[str]] | None = None) -> list[Source]:
+    """Fontes ligadas e, com `companies` (db.monitored_companies), as empresas-alvo da tabela companies."""
+    return build_sources(settings.sources, build_http(settings), extra=companies)
 
 
 def build_llm(settings: Settings) -> ClaudeClient:
