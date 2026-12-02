@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from jobbot import db, facts, pipeline
+from jobbot import db, facts, pipeline, presence
 from jobbot.actions.followup import plan_followups
 from jobbot.actions.stories import build_stories, write_stories
 from jobbot.apply.text_tailor import build_facts
@@ -227,16 +227,45 @@ def _write_report(root, settings) -> tuple:
     return path, render_summary(data, path)
 
 
+def _document_facts(root, profile) -> str:
+    """Tudo o que os textos gerados podem afirmar: perfil, fatos confirmados e documentos."""
+    resume_text = read_document_text(root / profile.documents.resume)
+    # Os dois currículos são documentos seus: um fato de qualquer um deles vale.
+    others = [profile.documents.resume_en, *profile.documents.extras] if profile.documents.resume_en else profile.documents.extras
+    return build_facts(profile, resume_text, [read_document_text(root / path) for path in others])
+
+
+def cmd_presence(args: argparse.Namespace) -> int:
+    root = project_root()
+    settings = load_settings(root)
+    profile = load_profile(root)
+    result = None
+    if not args.no_drafts:
+        try:
+            result = presence.build_drafts(_document_facts(root, profile), profile, pipeline.build_llm(settings),
+                                           settings.llm.writing_model)
+        except LLMError as exc:
+            print(f"[FALHA] Claude: {exc} (o relatório sai só com os checklists)")
+    snapshot = None
+    user = presence.github_user(profile.personal.github)
+    if user and not args.no_github:
+        snapshot = presence.fetch_github(pipeline.build_http(settings), user)
+        if snapshot.error:
+            print(f"[AVISO] GitHub: {snapshot.error}")
+    path = presence.write_presence(root, presence.render(result, snapshot, profile, date.today()))
+    if result is not None:
+        print(f"{len(result.headlines)} headline(s), {len(result.about)} Sobre, {len(result.posts)} ideia(s) de post"
+              + (f" | {len(result.dropped)} descartado(s) pela conferência" if result.dropped else ""))
+    print(f"Relatório: {path}")
+    return 0
+
+
 def cmd_stories(args: argparse.Namespace) -> int:
     root = project_root()
     settings = load_settings(root)
     profile = load_profile(root)
-    resume_text = read_document_text(root / profile.documents.resume)
-    # Os dois currículos são documentos seus: um fato de qualquer um deles vale.
-    others = [profile.documents.resume_en, *profile.documents.extras] if profile.documents.resume_en else profile.documents.extras
-    extras = [read_document_text(root / path) for path in others]
     try:
-        kept, dropped = build_stories(build_facts(profile, resume_text, extras), pipeline.build_llm(settings),
+        kept, dropped = build_stories(_document_facts(root, profile), pipeline.build_llm(settings),
                                       settings.llm.writing_model)
     except LLMError as exc:
         print(f"[FALHA] Claude: {exc}")
@@ -504,6 +533,11 @@ def build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=description)
         command.add_argument("id", type=int)
         command.set_defaults(func=func)
+
+    presence_parser = commands.add_parser("presence", help="rascunhos de LinkedIn e checklists de LinkedIn e GitHub")
+    presence_parser.add_argument("--no-drafts", action="store_true", help="só os checklists, sem chamar o Claude")
+    presence_parser.add_argument("--no-github", action="store_true", help="não lê o GitHub")
+    presence_parser.set_defaults(func=cmd_presence)
 
     cv_parser = commands.add_parser("cv", help="currículo: auditoria de leitura por ATS e de conteúdo")
     cv_actions = cv_parser.add_subparsers(dest="action", required=True)
