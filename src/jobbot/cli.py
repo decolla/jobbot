@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 import traceback
 from datetime import date
@@ -291,7 +292,8 @@ def _fact_hint(item, link: str) -> str:
         text = f"Concluí {item['title']} ({detail.get('provider', '')})"
     else:
         text = detail.get("cv_line") or f"<o que você fez em {item['title']}, com os números medidos>"
-    return f'uv run jobbot fact add "{text}" --evidence {link or "<link>"}'
+    # O texto vem do Claude, que leu anúncios de vaga: quote para o comando colado não executar nada.
+    return f"uv run jobbot fact add {shlex.quote(text)} --evidence {shlex.quote(link) if link else '<link>'}"
 
 
 def _scaffold(root, item, folder: str) -> str | None:

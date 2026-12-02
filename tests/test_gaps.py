@@ -336,3 +336,14 @@ def test_scaffold_refuses_a_folder_that_is_not_empty(project, tmp_path_factory, 
 def test_profile_rejects_absurd_weekly_hours():
     with pytest.raises(ValueError):
         _profile(weekly_hours=0)
+
+
+def test_fact_hint_is_a_safe_command_even_with_hostile_text(project, capsys):
+    import shlex
+    hostile = 'Pipeline com "aspas" e $(rm -rf ~) [N]'
+    conn = db.connect(project / "data" / "jobbot.db")
+    [item_id] = db.replace_suggestions(conn, [("project", "Projeto `x`", ["AWS"], {"cv_line": hostile})])
+    conn.close()
+    assert main(["plan", "done", str(item_id), "--link", "https://a.io/x;ls"]) == 0
+    command = next(line for line in capsys.readouterr().out.splitlines() if "fact add" in line)
+    assert shlex.split(command)[5:] == [hostile, "--evidence", "https://a.io/x;ls"]
