@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-881%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-912%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
@@ -262,6 +262,43 @@ O `plan done` mostra o `jobbot fact add` para registrar o resultado com os núme
 passa a valer em currículo, cartas e mensagens. Rodar `jobbot gaps` de novo troca as sugestões não começadas;
 o que está em andamento, concluído ou descartado fica. `--no-llm` só recalcula as lacunas.
 
+## Networking
+
+O jobbot não acessa o LinkedIn nem envia mensagens. Ele monta as buscas que você abre, escreve rascunhos que você
+revisa e envia, e conta o que você registrou.
+
+```bash
+uv run jobbot outreach draft 12                 # vagas a partir do min_score; --min-score muda
+uv run jobbot contact add "Nome" --company "Empresa" --relation recruiter --url <perfil>
+uv run jobbot outreach draft 12 --contact 1     # rascunhos para quem vai ler (recrutador, gestor, ex-aluno...)
+uv run jobbot outreach sent 1 --channel linkedin --job 12
+uv run jobbot outreach replied 1
+uv run jobbot outreach due                       # follow-ups vencidos e o limite da semana
+uv run jobbot contact optout 1                   # não contatar mais
+uv run jobbot contact delete 1                   # apaga a pessoa e o histórico dela
+```
+
+`outreach draft` gera `reports/outreach/<id>.md`:
+
+- o motivo do score da vaga, antes de tudo: abordagem não muda local, nível nem formação;
+- **quem procurar**: buscas no Google (`site:linkedin.com/in`) por recrutador, quem lidera o time (o time sai do
+  título, depois do `|`), pessoas do time e ex-alunos da sua faculdade, e a busca de pessoas do LinkedIn;
+- **canais oficiais**: link da vaga, página de carreiras e e-mails que a empresa publicou na vaga;
+- **7 rascunhos**: e-mail para recrutador e para quem lidera o time, pedido de indicação, pedido de conversa de 15
+  minutos, nota de convite, retomada e agradecimento depois da entrevista. Cada um cita um trecho literal da vaga
+  e trechos literais dos seus documentos; termo ou número de fora, nota de convite com mais de 200 caracteres ou
+  mensagem com mais de 150 palavras derrubam o rascunho.
+
+Cadência, em `settings.yaml` (`outreach`): até 5 pessoas novas por semana, de segunda a domingo; follow-up depois
+de 6 dias; no máximo 2 mensagens sem resposta por pessoa, e depois a pessoa fica "sem resposta". Quem respondeu
+sai da cadência. `outreach sent` sempre registra o que você enviou (fica em `events`) e avisa se passou do limite;
+opt-out bloqueia rascunho e registro.
+
+**Dados de terceiros (LGPD)**: guarde só o necessário para a candidatura: nome, cargo, empresa, onde encontrou e
+e-mail público ou dado pela pessoa. Nome e e-mail ficam só no banco: não vão para o Claude (que recebe só a
+relação, como "recrutador(a)"), nem para os relatórios, nem para os eventos, que guardam o número do contato.
+`contact delete` apaga de fato.
+
 ## Fontes
 
 | Fonte | Padrão | Como |
@@ -432,6 +469,8 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot presence [--no-drafts] [--no-github]` | Rascunhos de LinkedIn e checklists em `reports/presenca-online.md` |
 | `jobbot gaps [--min-score N] [--no-llm]` | Lacunas das vagas avaliadas e plano em `reports/plano-de-melhoria.md` |
 | `jobbot plan list` / `start` / `done <id> [--link L]` / `drop` / `scaffold <id> <pasta>` | Acompanha o plano de melhoria |
+| `jobbot contact add "<nome>"` / `list` / `optout <id>` / `delete <id>` | Pessoas para networking (só no banco) |
+| `jobbot outreach draft <vaga> [--contact C]` / `sent <c> --channel` / `replied <c>` / `due` | Abordagens e cadência |
 | `jobbot run-daily` | Tudo em sequência |
 
 ## Auditoria
@@ -463,6 +502,9 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
 - A auditoria do currículo foi calibrada com currículos feitos em LaTeX (pdfTeX). Em PDFs de Word ou Canva, as
   checagens de leitura valem, mas os trechos de correção são genéricos. Os ajustes de LaTeX sugeridos são práticas
   conhecidas, não testadas aqui: não há LaTeX instalado no ambiente de desenvolvimento.
+- Os rascunhos de abordagem nunca foram enviados a ninguém durante o desenvolvimento. O limite de 200
+  caracteres da nota de convite e o número de notas por mês da conta gratuita vêm de fontes públicas (2026-12),
+  não de uma página oficial do LinkedIn. As buscas dependem do que o Google indexa.
 - As lacunas dependem das avaliações do Claude (`jobbot score`): com poucas vagas avaliadas, o peso diz pouco.
   O agrupamento de requisitos parecidos e as sugestões de projeto e curso também são do Claude; o código confere
   a forma (lacuna da lista, prazo, números, trechos citados), não a qualidade da ideia.

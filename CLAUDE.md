@@ -15,6 +15,9 @@ Agente pessoal e local de candidaturas a vagas. Python, SQLite, Playwright e `cl
 - Auditoria do currículo pergunta em vez de reescrever: ponto fraco de conteúdo vira pergunta ao usuário.
 - Plano de melhoria é sugestão, não fato: só vale nos textos depois de feito e registrado com `jobbot fact add`.
   `jobbot plan scaffold` só cria pasta fora do repositório.
+- Nome e e-mail de contatos ficam só no banco: não vão para o Claude, para `reports/` nem para `events` (que
+  guardam o número). `jobbot contact delete` apaga de fato; opt-out bloqueia rascunho e registro.
+- Comando sugerido ao usuário com texto de terceiros ou do Claude usa `shlex.quote`.
 - Testes e avaliações de empresas não são resolvidos: o jobbot detecta, avisa e gera material de treino.
 - O padrão é `dry-run`. Mudar de modo é decisão do usuário.
 - Nada de senhas em código, banco ou logs. Campo de senha faz o preenchimento parar. Segredos ficam em `.env`.
