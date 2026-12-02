@@ -153,9 +153,14 @@ class BrowserSession:
 
     def __enter__(self) -> "BrowserSession":
         self._playwright = sync_playwright().start()
-        self.context = self._playwright.chromium.launch_persistent_context(
-            str(self._profile_dir), headless=self._headless, locale="pt-BR"
-        )
+        try:
+            self.context = self._playwright.chromium.launch_persistent_context(
+                str(self._profile_dir), headless=self._headless, locale="pt-BR"
+            )
+        except BaseException:
+            # Sem o Chromium (falta `uv run playwright install chromium`) o Playwright não pode ficar aberto.
+            self._playwright.stop()
+            raise
         return self
 
     def __exit__(self, *exc_info) -> None:

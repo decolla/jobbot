@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import random
+import re
 import time
 from abc import ABC, abstractmethod
 from typing import Callable
@@ -88,8 +89,14 @@ class PoliteClient:
         return response
 
 
+# Tag cortada no fim ("</h2", "<stro"): descrições truncadas pela fonte. Desde o Python 3.13.4 o html.parser
+# devolve esse resto como texto.
+TRUNCATED_TAG = re.compile(r"<[/!]?[a-zA-Z][^<>]*$")
+
+
 def html_to_text(markup: str) -> str:
-    text = BeautifulSoup(html.unescape(markup or ""), "html.parser").get_text("\n", strip=True)
+    unescaped = TRUNCATED_TAG.sub("", html.unescape(markup or ""))
+    text = BeautifulSoup(unescaped, "html.parser").get_text("\n", strip=True)
     return text.replace("\xa0", " ")
 
 
