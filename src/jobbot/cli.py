@@ -256,7 +256,8 @@ def cmd_gaps(args: argparse.Namespace) -> int:
             except LLMError as exc:
                 print(f"[FALHA] Claude ao agrupar: {exc} (sigo com os requisitos como vieram)")
             try:
-                plan = gaps.build_plan(groups[:gaps.TOP_GAPS], _document_facts(root, profile), profile, llm,
+                top = [group for group in groups if group.actionable][:gaps.TOP_GAPS]
+                plan = gaps.build_plan(top, _document_facts(root, profile), profile, llm,
                                        settings.llm.writing_model)
             except LLMError as exc:
                 print(f"[FALHA] Claude no plano: {exc} (as sugestões anteriores continuam)")

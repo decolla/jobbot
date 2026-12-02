@@ -61,6 +61,7 @@ class Mention:
 class GapGroup:
     label: str
     mentions: list[Mention] = field(default_factory=list)
+    actionable: bool = True  # False: estudo ou projeto não resolvem (local, formação concluída, tarefa da vaga)
 
     def _best_per_job(self) -> dict[int, Mention]:
         best: dict[int, Mention] = {}
@@ -128,6 +129,11 @@ class Cluster(BaseModel):
 
 class Clusters(BaseModel):
     clusters: list[Cluster] = Field(default_factory=list)
+    not_actionable: list[int] = Field(
+        default_factory=list,
+        description="Números dos itens de <requisitos> que estudo ou projeto não resolvem: local ou presença, "
+                    "formação concluída, anos de experiência, autorização de trabalho, disponibilidade, ou tarefa "
+                    "própria da vaga em vez de habilidade")
 
 
 GROUP_SYSTEM = ("Você agrupa requisitos de vagas que pedem a mesma habilidade ou o mesmo conhecimento. "
@@ -141,9 +147,11 @@ def group_with_llm(groups: list[GapGroup], llm, model: str) -> list[GapGroup]:
                         for number, group in enumerate(candidates, 1))
     prompt = ("Junte os requisitos abaixo que pedem a mesma coisa com outras palavras (a mesma ferramenta, o mesmo "
               "conhecimento, o mesmo idioma). Dê a cada grupo um rótulo curto em português e use os números da "
-              "lista. Requisito sem par fica de fora.\n\n"
+              "lista. Requisito sem par fica de fora. Em not_actionable, liste os números que estudo ou projeto "
+              "não resolvem (local, presença, formação concluída, anos de experiência, tarefa própria da vaga).\n\n"
               f"<requisitos>\n{listing}\n</requisitos>")
     answer = llm.ask(prompt, Clusters, model=model, system=GROUP_SYSTEM)
+    blocked = {number for number in answer.not_actionable if 1 <= number <= len(candidates)}
     used: set[int] = set()
     merged = []
     for cluster in answer.clusters:
@@ -153,8 +161,10 @@ def group_with_llm(groups: list[GapGroup], llm, model: str) -> list[GapGroup]:
             continue
         used.update(members)
         label = " ".join(cluster.label.split())[:80] or candidates[members[0] - 1].label
-        merged.append(GapGroup(label, [mention for number in members for mention in candidates[number - 1].mentions]))
-    rest = [group for number, group in enumerate(candidates, 1) if number not in used]
+        merged.append(GapGroup(label, [mention for number in members for mention in candidates[number - 1].mentions],
+                               actionable=not all(number in blocked for number in members)))
+    rest = [GapGroup(group.label, group.mentions, actionable=number not in blocked)
+            for number, group in enumerate(candidates, 1) if number not in used]
     return rank(merged + rest + groups[MAX_GROUPING:])
 
 
@@ -320,12 +330,20 @@ def render(groups: list[GapGroup], items, dropped: list[tuple[str, str, str]], e
             "| # | Lacuna | Vagas | Peso | Importância máxima | Exemplos |",
             "|---|---|---|---|---|---|",
         ]
-        for number, group in enumerate(groups[:SHOWN_GAPS], 1):
+        for number, group in enumerate([g for g in groups if g.actionable][:SHOWN_GAPS], 1):
             label = group.label.replace("|", "/")
             examples = "; ".join(group.examples()).replace("|", "/")
             lines.append(f"| {number} | {label} | {group.jobs} | {group.weight:.1f} | "
                          f"{IMPORTANCE_LABELS[group.importance]} | {examples} |")
         lines.append("")
+        blocked = [group for group in groups if not group.actionable]
+        if blocked:
+            lines += ["## O que estudo ou projeto não resolvem", "",
+                      "Local, presença, formação concluída, anos de experiência e tarefas próprias da vaga. Se isto "
+                      "pesa mais que as lacunas acima, o ajuste é na busca (fontes, cidades, níveis), não no currículo.",
+                      ""]
+            lines += [f"- {group.label} ({group.jobs} vaga(s), peso {group.weight:.1f})" for group in blocked[:SHOWN_GAPS]]
+            lines.append("")
     by_status = {status: [item for item in items if item["status"] == status] for status in STATUS_LABELS}
     projects = [item for item in by_status["suggested"] if item["kind"] == "project"]
     courses = [item for item in by_status["suggested"] if item["kind"] == "course"]

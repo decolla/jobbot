@@ -222,7 +222,7 @@ def test_status_changes_keep_dates_and_link(conn):
 
 def _scored_job(project, score=80, requirement="AWS"):
     conn = db.connect(project / "data" / "jobbot.db")
-    job = Job(title="Dev", company="A", location="", modality="remote", description="",
+    job = Job(title=f"Dev {requirement}", company="A", location="", modality="remote", description="",
               url=f"https://a.io/{requirement}", source="lever")
     job_id, _ = db.upsert_job(conn, job)
     db.set_score(conn, job_id, score, "ok", "scored", json.dumps({"requirements": [_req(requirement)]}))
@@ -347,3 +347,50 @@ def test_fact_hint_is_a_safe_command_even_with_hostile_text(project, capsys):
     assert main(["plan", "done", str(item_id), "--link", "https://a.io/x;ls"]) == 0
     command = next(line for line in capsys.readouterr().out.splitlines() if "fact add" in line)
     assert shlex.split(command)[5:] == [hostile, "--evidence", "https://a.io/x;ls"]
+
+
+# O que projeto não resolve (local, formação concluída, tarefas da vaga)
+
+def _mixed_groups():
+    return group_exact(mentions_from([
+        _row(1, 80, _req("Residir em São Paulo", "critical")), _row(2, 80, _req("Presencial em São Paulo")),
+        _row(3, 80, _req("Experiência com AWS")), _row(4, 70, _req("Graduação completa", "preferred")),
+    ]))
+
+
+def test_llm_marks_what_a_project_cannot_close():
+    groups = _mixed_groups()
+    numbers = {g.label: n for n, g in enumerate(groups, 1)}
+    llm = FakeLLM(Clusters=Clusters(
+        clusters=[Cluster(label="Morar em São Paulo", members=[numbers["Residir em São Paulo"], numbers["Presencial em São Paulo"]])],
+        not_actionable=[numbers["Residir em São Paulo"], numbers["Presencial em São Paulo"], numbers["Graduação completa"], 99]))
+    merged = {g.label: g.actionable for g in group_with_llm(groups, llm, "haiku")}
+    assert merged == {"Morar em São Paulo": False, "Experiência com AWS": True, "Graduação completa": False}
+
+
+def test_cluster_mixing_skill_and_location_stays_actionable():
+    groups = _mixed_groups()
+    numbers = {g.label: n for n, g in enumerate(groups, 1)}
+    llm = FakeLLM(Clusters=Clusters(
+        clusters=[Cluster(label="AWS em SP", members=[numbers["Experiência com AWS"], numbers["Residir em São Paulo"]])],
+        not_actionable=[numbers["Residir em São Paulo"]]))
+    assert {g.label: g.actionable for g in group_with_llm(groups, llm, "haiku")}["AWS em SP"] is True
+
+
+def test_render_lists_what_a_project_cannot_close_apart():
+    groups = _mixed_groups()
+    for group in groups:
+        group.actionable = "AWS" in group.label
+    text = render(groups, [], [], evaluated=4, min_score=40, weekly_hours=None, today=TODAY)
+    main_table, _, rest = text.partition("## O que estudo ou projeto não resolvem")
+    assert "| Experiência com AWS |" in main_table and "Residir em São Paulo" not in main_table
+    assert "Residir em São Paulo" in rest and "busca" in rest
+
+
+def test_gaps_command_plans_only_for_gaps_a_project_can_close(project, monkeypatch):
+    _scored_job(project, requirement="Residir em São Paulo")
+    _scored_job(project, score=70, requirement="AWS")
+    llm = _llm(monkeypatch, Clusters=Clusters(clusters=[], not_actionable=[1]), ImprovementPlan=_plan())
+    assert main(["gaps"]) == 0
+    plan_prompt = llm.prompts[1].split("<lacunas>\n")[1].split("</lacunas>")[0]
+    assert "AWS" in plan_prompt and "São Paulo" not in plan_prompt
