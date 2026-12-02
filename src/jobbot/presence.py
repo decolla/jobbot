@@ -31,6 +31,9 @@ POST_LIMIT = 1200
 STALE_DAYS = 90
 MAX_READMES = 6
 API = "https://api.github.com"
+# Palavras de intenção que abrem uma parte do headline ("| Procuro estágio"). Não afirmam fato, mas a maiúscula
+# depois do "|" as faria passar por nome próprio na conferência. Nomes técnicos continuam conferidos.
+INTENT_WORDS = re.compile(r"\b(?:Procuro|Procurando|Busco|Buscando|Aberto|Aberta|Seeking|Looking|Open|Abierto|Abierta)\b")
 
 SYSTEM = (
     "Você escreve o perfil profissional de um candidato no LinkedIn usando somente os fatos de <fatos>. "
@@ -77,7 +80,7 @@ def _problem(text: str, evidence: list[str], facts: str, limit: int) -> str | No
     missing = [quote for quote in evidence if match_key(quote) not in facts_key]
     if missing:
         return f"evidência que não está nos documentos: {missing[0]!r}"
-    unsupported = unsupported_terms(text, facts)
+    unsupported = unsupported_terms(INTENT_WORDS.sub(lambda word: word.group(0).lower(), text), facts)
     if unsupported:
         return f"fora dos documentos: {', '.join(unsupported)}"
     if len(text) > limit:

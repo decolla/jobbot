@@ -239,3 +239,17 @@ def test_render_warns_about_confidentiality_before_posting():
     result = build_drafts(FACTS, _profile(), FakeLLM(GOOD), "sonnet")
     posts = render(result, None, _profile(), TODAY).split("## Ideias de post")[1].split("## LinkedIn")[0]
     assert "supervisor" in posts
+
+
+def test_intent_words_after_a_separator_are_not_names():
+    ok = _with(headlines=[Draft(language="pt", text="Ciência da Computação na UFU | Procuro estágio em dados | Apache Kafka",
+                                evidence=["pipelines com Apache Kafka e Python"])])
+    result = build_drafts(FACTS, _profile(), FakeLLM(ok), "sonnet")
+    assert len(result.headlines) == 1 and result.dropped == []
+
+
+def test_invented_name_after_a_separator_is_still_dropped():
+    bad = _with(headlines=[Draft(language="pt", text="Ciência da Computação na UFU | Procuro estágio | Kubernetes",
+                                 evidence=["pipelines com Apache Kafka e Python"])])
+    result = build_drafts(FACTS, _profile(), FakeLLM(bad, bad), "sonnet")
+    assert result.headlines == [] and "Kubernetes" in result.dropped[0][2]
