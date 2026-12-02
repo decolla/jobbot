@@ -342,3 +342,33 @@ def test_contract_type_in_title_not_accepted_is_discarded():
 
 def test_contract_types_default_accepts_everything():
     assert evaluate(_job(title="Desenvolvedor Júnior (PJ)"), _profile()).passed
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("2 to 4 years of experience with TypeScript", 2),
+    ("2-4 anos de experiência com Java", 2),
+    ("1 a 3 anos de experiência", 1),
+    ("entre 2 e 5 anos de experiência na área", 2),
+    ("between 1 and 3 years of experience", 1),
+    ("Java 8 e 2 anos de experiência", 2),  # versão da linguagem não é faixa
+])
+def test_years_range_counts_the_minimum(text, expected):
+    assert years_required(text) == expected
+
+
+@pytest.mark.parametrize("title", ["Junior / Semi Senior Developers", "Estágio para Desenvolvedores",
+                                   "Software Engineers - Estágio"])
+def test_plural_of_a_keyword_counts(title):
+    profile = _profile(keywords=dict(positive=["developer", "desenvolvedor", "software engineer"], negative=[]))
+    assert evaluate(_job(title=title, location="", modality="remote"), profile).passed
+
+
+def test_plural_does_not_turn_a_stack_term_into_an_english_word():
+    profile = _profile(keywords=dict(positive=["contabilidade"], negative=[]), stack=["Go", "SQL"])
+    job = _job(title="Estágio", location="", modality="remote", description="Everything goes with SQL.")
+    assert not evaluate(job, profile).passed
+
+
+def test_country_list_with_connectors_is_not_a_city():
+    job = _job(title="Estágio em Software", location="Brazil, United States and Europe", modality="hybrid")
+    assert evaluate(job, _profile()).passed

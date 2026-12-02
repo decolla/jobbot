@@ -53,6 +53,10 @@ REGIONS: dict[tuple[str, ...], set[str]] = {
 # Vaga aberta a qualquer país.
 WORLDWIDE = ("worldwide", "anywhere", "global", "qualquer lugar", "todo o mundo", "work from anywhere")
 REMOTE_WORDS = ("remote", "remoto", "remota", "home office", "teletrabalho")
+# Palavras que acompanham países no local da vaga e não são cidade: conectivos, modalidade, "only", "todo o país".
+NOT_PLACE_WORDS = {"and", "or", "e", "ou", "y", "o", "et", "in", "em", "en", "the", "only", "apenas", "solo", "based",
+                   "hybrid", "hibrido", "hibrida", "presencial", "onsite", "on", "site", "office", "friendly",
+                   "todo", "toda", "pais", "country", "nationwide"}
 
 
 def _term(term: str) -> re.Pattern:
@@ -89,4 +93,4 @@ def without_places(location: str) -> str:
     names += [alias for aliases in REGIONS for alias in aliases] + list(WORLDWIDE) + list(REMOTE_WORDS)
     for name in sorted(names, key=len, reverse=True):
         plain = _term(name).sub(" ", plain)
-    return re.sub(r"[^a-z]", "", plain)
+    return "".join(word for word in re.findall(r"[a-z]+", plain) if word not in NOT_PLACE_WORDS)

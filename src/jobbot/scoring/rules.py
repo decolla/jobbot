@@ -49,6 +49,12 @@ YEARS = [
     re.compile(r"at least\s+(\d{1,2})\s*years?"),
     re.compile(r"(\d{1,2})\s*\+\s*(?:anos?|years?)"),
 ]
+# Faixa ("2 a 4 anos", "2-4 years", "between 1 and 3 years"): o requisito é o mínimo. "e"/"and" só depois de
+# "entre"/"between", para "Java 8 e 2 anos" não virar faixa.
+YEAR_RANGE = re.compile(
+    r"\b(?:(?:entre|between)\s+(\d{1,2})\s*(?:e|and)|(\d{1,2})\s*(?:-|–|to|a|ate))\s*(\d{1,2})"
+    r"(?=\s*\+?\s*(?:anos?|years?|yrs?)\b)"
+)
 # Textos institucionais citam o tempo de casa da empresa, como "com 30 anos de experiência".
 MAX_PLAUSIBLE_YEARS = 15
 COMPANY_CONTEXT = re.compile(r"\b(temos|somos|empresa|companhia|nossa|nosso|ja sao|acumulamos)\b[^.]{0,40}$")
@@ -61,12 +67,27 @@ class RuleResult:
     reason: str = ""
 
 
+def _plural(plain_term: str) -> str:
+    """Plural opcional: "developers", "desenvolvedores". Só "s" nos outros, para "go" não casar com "goes"."""
+    last = plain_term[-1:]
+    if last in ("r", "z"):
+        return "(?:es|s)?"
+    return "s?" if last.isalpha() and last != "s" else ""
+
+
 def _has_term(term: str, plain_text: str) -> bool:
-    return re.search(rf"(?<![a-z0-9]){re.escape(strip_accents(term))}(?![a-z0-9])", plain_text) is not None
+    plain_term = strip_accents(term)
+    pattern = rf"(?<![a-z0-9]){re.escape(plain_term)}{_plural(plain_term)}(?![a-z0-9])"
+    return re.search(pattern, plain_text) is not None
+
+
+def _range_minimum(match: re.Match) -> str:
+    low, high = int(match.group(1) or match.group(2)), int(match.group(3))
+    return str(low) if low < high else match.group(0)
 
 
 def years_required(text: str) -> int:
-    plain = strip_accents(text)
+    plain = YEAR_RANGE.sub(_range_minimum, strip_accents(text))
     required = 0
     for pattern in YEARS:
         for match in pattern.finditer(plain):
