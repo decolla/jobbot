@@ -1,0 +1,30 @@
+{
+ "_nota": "Formato da documentação da REST API do Jooble (sem chave não há resposta real para copiar). Dados fictícios.",
+ "totalCount": 2,
+ "jobs": [
+  {
+   "title": "Estagiário de Desenvolvimento de Software",
+   "location": "Uberlândia, MG",
+   "snippet": "Buscamos estudante de Ciência da Computação para atuar com C#, .NET e SQL. Bolsa compatível com o mercado.",
+   "salary": "",
+   "source": "exemplo.com.br",
+   "type": "Estágio",
+   "link": "https://br.jooble.org/desc/-1234567890",
+   "company": "Empresa Exemplo",
+   "updated": "2026-11-28T00:00:00.0000000",
+   "id": -1234567890
+  },
+  {
+   "title": "Desenvolvedor Júnior Python",
+   "location": "Remoto",
+   "snippet": "Vaga remota para desenvolvedor júnior com Python e APIs REST.",
+   "salary": "R$ 3.500",
+   "source": "outro.com.br",
+   "type": "CLT",
+   "link": "https://br.jooble.org/desc/-987654321",
+   "company": "Outra Empresa",
+   "updated": "2026-11-27T00:00:00.0000000",
+   "id": -987654321
+  }
+ ]
+}

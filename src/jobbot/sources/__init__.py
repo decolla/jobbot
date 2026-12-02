@@ -7,13 +7,18 @@ from jobbot.sources.base import PoliteClient, Source
 from jobbot.sources.email_alerts import EmailAlertsSource
 from jobbot.sources.greenhouse import GreenhouseSource
 from jobbot.sources.gupy import GupySource
+from jobbot.sources.himalayas import HimalayasSource
+from jobbot.sources.jooble import JoobleSource
 from jobbot.sources.lever import LeverSource
 from jobbot.sources.programathor import ProgramathorSource
+from jobbot.sources.recruitee import RecruiteeSource
 from jobbot.sources.vagas import VagasSource
+from jobbot.sources.workable import WorkableSource
 
 SOURCES: dict[str, type[Source]] = {
     source.name: source
-    for source in (GreenhouseSource, LeverSource, GupySource, ProgramathorSource, VagasSource, EmailAlertsSource)
+    for source in (GreenhouseSource, LeverSource, WorkableSource, RecruiteeSource, HimalayasSource, JoobleSource,
+                   GupySource, ProgramathorSource, VagasSource, EmailAlertsSource)
 }
 
 
