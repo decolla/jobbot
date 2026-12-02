@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import traceback
 from datetime import date
@@ -17,6 +18,7 @@ from jobbot.apply.text_tailor import build_facts
 from jobbot.apply import manual
 from jobbot.apply.base import Applier, ApplySummary, mark_done, recover_interrupted, reject_application
 from jobbot.apply.form_filler import login_interactively
+from jobbot.cv import audit as cv_audit
 from jobbot.llm import LLMError
 from jobbot.notify import notify
 from jobbot.notify.email import send_email
@@ -394,6 +396,41 @@ def cmd_company(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def cmd_cv(args: argparse.Namespace) -> int:
+    root = project_root()
+    settings = load_settings(root)
+    profile = load_profile(root)
+    documents = []
+    for relative in [profile.documents.resume, profile.documents.resume_en]:
+        if not relative:
+            continue
+        if not (root / relative).exists():
+            print(f"[ERRO] documento não encontrado: {relative}", file=sys.stderr)
+            return 1
+        try:
+            documents.append(cv_audit.load_document(root / relative))
+        except ConfigError as exc:
+            print(f"[ERRO] {exc}", file=sys.stderr)
+            return 1
+    conn = open_db(root)
+    try:
+        rows = conn.execute("SELECT evaluation_json FROM jobs WHERE evaluation_json IS NOT NULL AND score >= ?",
+                            (settings.min_score,)).fetchall()
+    finally:
+        conn.close()
+    evaluations = [json.loads(row["evaluation_json"]) for row in rows]
+    findings = cv_audit.audit(documents, profile)
+    gaps = cv_audit.requirement_gaps(evaluations)
+    path = cv_audit.write_audit(root, cv_audit.render(documents, findings, gaps))
+    counts = {s: sum(f.severity == s for f in findings) for s in cv_audit.SEVERITIES}
+    questions = sum(bool(f.question) for f in findings)
+    print(f"{len(findings)} ponto(s): {counts['alta']} alto(s), {counts['media']} médio(s), {counts['baixa']} baixo(s); "
+          f"{questions} pergunta(s) para você. Relatório: {path}")
+    if not evaluations:
+        print("Sem vagas avaliadas: rode jobbot score para ver os requisitos que o currículo não mostra.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jobbot", description="Agente pessoal de candidaturas a vagas")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -427,6 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=description)
         command.add_argument("id", type=int)
         command.set_defaults(func=func)
+
+    cv_parser = commands.add_parser("cv", help="currículo: auditoria de leitura por ATS e de conteúdo")
+    cv_actions = cv_parser.add_subparsers(dest="action", required=True)
+    cv_actions.add_parser("audit", help="gera reports/cv-auditoria.md com problemas e perguntas")
+    cv_parser.set_defaults(func=cmd_cv)
 
     company_parser = commands.add_parser("company", help="empresas-alvo: detecta o sistema de vagas e acompanha")
     company_actions = company_parser.add_subparsers(dest="action", required=True)
