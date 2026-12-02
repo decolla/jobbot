@@ -15,7 +15,7 @@ from jobbot.apply.text_tailor import unsupported_terms
 from jobbot.models import match_key
 
 SYSTEM = (
-    "Você ajuda um estudante a se preparar para entrevistas, transformando fatos dos documentos dele em "
+    "Você ajuda um candidato a se preparar para entrevistas, transformando fatos dos documentos dele em "
     "histórias no formato STAR. Use somente o que está em <fatos>. Não invente números, nomes, ferramentas, "
     "pessoas nem resultados; se um fato não tem resultado escrito, descreva o resultado sem números."
 )

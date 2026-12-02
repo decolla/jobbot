@@ -264,3 +264,23 @@ def test_unknown_required_file_blocks():
 )
 def test_match_option(answer, options, expected):
     assert match_option(answer, options) == expected
+
+
+def _abroad():
+    base = _profile().personal.model_dump()
+    return _profile(personal={**base, "country": "PT", "city": "Lisboa", "phone": "+351 912 345 678"})
+
+
+def test_country_comes_from_profile():
+    plan = _plan(_field("Country*", kind="combobox", options=["Brazil", "Portugal +351", "Spain"]), profile=_abroad())
+    assert _value(plan, "Country*") == "Portugal +351"
+
+
+def test_country_text_field_uses_profile_country_name():
+    assert _value(_plan(_field("País"), profile=_abroad()), "País") == "Portugal"
+
+
+def test_short_country_alias_does_not_match_inside_other_names():
+    us = _profile(personal={**_profile().personal.model_dump(), "country": "US"})
+    plan = _plan(_field("Country*", kind="combobox", options=["Uruguay", "USA", "Uzbekistan"]), profile=us)
+    assert _value(plan, "Country*") == "USA"

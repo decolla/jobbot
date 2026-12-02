@@ -225,3 +225,60 @@ def test_scored_job_gets_audited_evaluation_report(conn, project):
     assert "Kafka na Google" not in text  # evidência que não está nos documentos é descartada
     stored = ScoreResult.model_validate_json(db.get_job(conn, job_id)["evaluation_json"])
     assert stored.requirements[1].match == "partial"
+
+
+def _custom_profile(project, **changes):
+    path = project / "config" / "profile.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data.update(changes)
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return load_profile(project)
+
+
+def test_system_prompt_follows_area_levels_and_countries(project):
+    from jobbot.scoring.llm_scorer import system_prompt
+
+    profile = _custom_profile(project, area="marketing", seniority=["senior", "lider"],
+                              locations={"cities": ["Lisboa"], "countries": ["PT", "ES"]})
+    system = system_prompt(profile)
+    assert "marketing" in system and "senior, lider" in system and "PT, ES" in system
+    assert "estudante" not in system and "Brasil" not in system
+
+
+def test_score_job_sends_the_profile_system_prompt(project):
+    from jobbot.scoring.llm_scorer import system_prompt
+
+    seen = []
+
+    class Recorder(FakeLLM):
+        def ask(self, prompt, schema, model, system=None):
+            seen.append(system)
+            return super().ask(prompt, schema, model, system)
+
+    profile = _custom_profile(project, area="finanças")
+    score_job(_job(), profile, "curriculo", Recorder(ScoreResult(score=50, reason="ok")), "haiku")
+    assert seen == [system_prompt(profile)]
+
+
+def test_candidate_summary_has_the_new_profile_preferences(project):
+    from jobbot.scoring.llm_scorer import candidate_summary
+
+    profile = _custom_profile(
+        project, area="dados", target_roles=["Analista de Dados"], contract_types=["clt", "pj"],
+        locations={"cities": ["Uberlândia"], "countries": ["BR"],
+                   "relocation": {"after": "2027-12", "cities": ["São Paulo"]}})
+    summary = yaml.safe_load(candidate_summary(profile))
+    assert summary["area"] == "dados"
+    assert summary["cargos_buscados"] == ["Analista de Dados"]
+    assert summary["contratos_aceitos"] == ["clt", "pj"]
+    assert summary["paises_onde_pode_trabalhar"] == ["BR"]
+    assert summary["mudanca"] == {"a_partir_de": "2027-12", "cidades": ["São Paulo"]}
+
+
+@pytest.mark.parametrize("module", ["jobbot.actions.prep_material", "jobbot.apply.cv_builder",
+                                    "jobbot.actions.stories", "jobbot.apply.text_tailor"])
+def test_writing_prompts_do_not_assume_a_student(module):
+    import importlib
+
+    system = importlib.import_module(module).SYSTEM.lower()
+    assert "estudante" not in system and "estágio ou vaga júnior" not in system

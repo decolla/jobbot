@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from jobbot.geo import COUNTRIES
 from jobbot.models import strip_accents
 from jobbot.profile import Profile
 
@@ -27,8 +28,6 @@ SENSITIVE = re.compile(
     r"religi|estado civil|marital|filhos|veteran|gravid|pregnan|consent|autorizo|lgpd|declaro|concordo|\bagree\b|"
     r"termos|privacidade|conta bancaria"
 )
-BRAZIL_NAMES = ("Brasil", "Brazil")
-BRAZIL_PREFIXES = ("brasil", "brazil")
 # Rótulo longo costuma ser pergunta sobre outra coisa, como "e-mail da pessoa que te indicou".
 MAX_KNOWN_LABEL_CHARS = 45
 
@@ -71,11 +70,14 @@ def match_option(answer: str, options: list[str]) -> str | None:
     return next((option for option in options if _plain(option) == wanted), None)
 
 
-def _country(options: list[str]) -> str:
+def _country(options: list[str], code: str) -> str:
+    names = COUNTRIES[code]
     if not options:
-        return BRAZIL_NAMES[0]
-    # A lista pode trazer o código do telefone junto, como "Brazil +55".
-    return next((option for option in options if _plain(option).startswith(BRAZIL_PREFIXES)), "")
+        return names[0].title()
+    # A lista pode trazer o código do telefone junto, como "Brazil +55". O nome precisa terminar ali: "us" não
+    # vale para "Uruguay".
+    patterns = [re.compile(rf"{re.escape(name)}(?![a-z])") for name in names]
+    return next((option for option in options if any(p.match(_plain(option)) for p in patterns)), "")
 
 
 def _known_value(item: FormField, label: str, key: str, profile: Profile) -> str | None:
@@ -102,7 +104,7 @@ def _known_value(item: FormField, label: str, key: str, profile: Profile) -> str
     if re.search(r"portfolio|website|site pessoal|personal site", label):
         return person.portfolio
     if re.search(r"^pais\b|^country\b", label):
-        return _country(item.options)
+        return _country(item.options, person.country)
     if re.search(r"^estado\b|^uf\b|^state\b", label):
         return person.state
     if re.search(r"cidade|\bcity\b|localizacao|location", label):
