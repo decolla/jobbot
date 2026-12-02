@@ -17,10 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from jobbot.models import detect_language
+from jobbot.models import detect_language, strip_accents
 
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 EXAMPLE_EMAIL_DOMAIN = "@exemplo.com"
+# Do primeiro emprego à liderança. As regras reconhecem cada nível no título da vaga.
+SENIORITY_LEVELS = ("estagio", "trainee", "junior", "pleno", "senior", "lider")
 
 
 class ConfigError(Exception):
@@ -104,6 +106,15 @@ class Profile(_Strict):
     availability: str = ""
     saved_answers: list[SavedAnswer] = Field(default_factory=list)
     documents: Documents
+
+    @field_validator("seniority")
+    @classmethod
+    def _known_levels(cls, values: list[str]) -> list[str]:
+        normalized = [strip_accents(value).strip() for value in values]
+        unknown = [value for value, plain in zip(values, normalized) if plain not in SENIORITY_LEVELS]
+        if unknown:
+            raise ValueError(f"nível desconhecido: {', '.join(unknown)} (use {', '.join(SENIORITY_LEVELS)})")
+        return normalized
 
     @property
     def is_example(self) -> bool:

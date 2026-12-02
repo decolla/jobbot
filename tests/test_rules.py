@@ -207,3 +207,56 @@ def test_job_without_dealbreaker_passes():
 
 def test_master_data_is_a_field_not_a_level():
     assert evaluate(_job(title="Estágio Desenvolvedor Master Data"), _profile()).passed
+
+
+@pytest.mark.parametrize("seniority, title", [
+    (["senior"], "Senior Software Engineer"),
+    (["senior"], "Desenvolvedor Sênior"),
+    (["senior"], "Especialista em Software"),
+    (["pleno"], "Desenvolvedor Pleno"),
+    (["pleno"], "Software Engineer II"),
+    (["pleno"], "Mid-Level Software Developer"),
+    (["pleno"], "Analista de Software Semi Senior"),
+    (["lider"], "Tech Lead de Software"),
+    (["lider"], "Software Engineering Manager"),
+    (["lider"], "Coordenadora de TI"),
+    (["trainee"], "Programa Trainee de Software 2027"),
+    (["estagio"], "Pasante de Desarrollo de Software"),
+    (["estagio"], "Practicante de TI"),
+])
+def test_any_seniority_wanted_by_profile_passes(seniority, title):
+    assert evaluate(_job(title=title), _profile(seniority=seniority)).passed
+
+
+@pytest.mark.parametrize("title", ["Desenvolvedor Júnior", "Estágio em Software", "Trainee de Software", "Pasante de Software"])
+def test_senior_profile_discards_entry_level_titles(title):
+    result = evaluate(_job(title=title), _profile(seniority=["senior"]))
+    assert not result.passed
+    assert "senioridade fora do perfil" in result.reason
+
+
+def test_discard_reason_names_the_level_found():
+    assert evaluate(_job(title="Desenvolvedor Sênior"), _profile()).reason == "senioridade fora do perfil: senior"
+
+
+def test_junior_profile_still_accepts_trainee():
+    assert evaluate(_job(title="Trainee de Software"), _profile(seniority=["junior"])).passed
+
+
+def test_trainee_only_profile_discards_internship():
+    assert not evaluate(_job(title="Estágio em Software"), _profile(seniority=["trainee"])).passed
+
+
+def test_title_with_two_levels_passes_if_one_is_wanted():
+    assert evaluate(_job(title="Desenvolvedor Júnior/Pleno"), _profile(seniority=["pleno"])).passed
+
+
+def test_seniority_is_normalized_from_accents_and_case():
+    assert _profile(seniority=["Estágio", "Sênior", "Líder"]).seniority == ["estagio", "senior", "lider"]
+
+
+def test_unknown_seniority_is_rejected():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="estagio, trainee, junior, pleno, senior, lider"):
+        _profile(seniority=["mestre"])
