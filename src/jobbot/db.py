@@ -103,27 +103,78 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+class SchemaError(Exception):
+    """O banco não pode ser aberto por esta versão do jobbot."""
+
+
+# Colunas criadas antes do versionamento: bancos sem versão ganham a coluna sem perder dados.
+LEGACY_COLUMNS = {"jobs": {"evaluation_json": "TEXT"}, "action_items": {"completed_at": "TEXT"}}
+
+# Versão 1 é o SCHEMA acima mais LEGACY_COLUMNS. Daqui em diante, cada mudança entra no fim desta lista como
+# (versão, comandos), e nunca se altera uma migração já publicada: bancos de quem já rodou não a repetem.
+MIGRATIONS: list[tuple[int, list[str]]] = []
+
+
+def _latest_version() -> int:
+    return MIGRATIONS[-1][0] if MIGRATIONS else 1
+
+
+SCHEMA_VERSION = _latest_version()
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     # isolation_level=None: cada comando confirma sozinho; o UPDATE de claim é atômico por si só.
     conn = sqlite3.connect(path, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(SCHEMA)
-    _migrate(conn)
+    try:
+        _migrate(conn, path)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
-# Colunas criadas depois da primeira versão: bancos antigos ganham a coluna sem perder dados.
-MIGRATIONS = {"jobs": {"evaluation_json": "TEXT"}, "action_items": {"completed_at": "TEXT"}}
+def _user_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
-    for table, columns in MIGRATIONS.items():
-        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-        for name, kind in columns.items():
-            if name not in existing:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+def _backup(conn: sqlite3.Connection, path: Path, version: int) -> None:
+    """Cópia do banco antes de qualquer migração, ao lado dele."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = sqlite3.connect(path.with_name(f"{path.name}.bak-v{version}-{stamp}"))
+    try:
+        conn.backup(target)
+    finally:
+        target.close()
+
+
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
+    version, latest = _user_version(conn), _latest_version()
+    if version > latest:
+        raise SchemaError(f"{path.name} foi criado por uma versão mais nova do jobbot (schema {version}; "
+                          f"esta conhece até {latest}). Atualize o jobbot.")
+    if version == latest:
+        return
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'").fetchone():
+        _backup(conn, path, version)
+    if version < 1:
+        conn.executescript(SCHEMA)  # idempotente; executescript confirma sozinho, por isso fica fora da transação
+        with transaction(conn):
+            for table, columns in LEGACY_COLUMNS.items():
+                existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in existing:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            conn.execute("PRAGMA user_version = 1")
+    for target, statements in MIGRATIONS:
+        if target <= _user_version(conn):
+            continue
+        with transaction(conn):
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {int(target)}")
 
 
 @contextmanager
