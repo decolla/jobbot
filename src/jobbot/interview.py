@@ -234,13 +234,13 @@ def render(job: Job, job_id: int, result: PrepResult | None, gaps: list[GapItem]
     else:
         for n, question in enumerate(result.questions, 1):
             lines += _question_lines(n, question, stories)
-    lines += ["## O que a vaga pede e você não tem", ""]
+    lines += ["## O que a vaga pede e você não tem (ou tem em parte)", "",
+              "Esteja pronto para falar de cada ponto, caso perguntem.", ""]
     if not gaps:
         lines += ["Nenhuma lacuna importante na avaliação (ou a vaga ainda não foi avaliada: `jobbot score`).", ""]
     for item in gaps:
         lines.append(f"- **{item.requirement}** (importância {IMPORTANCE_LABELS[item.importance]}; "
-                     f"{MATCH_LABELS[item.match]}). Pergunta provável: \"Você tem experiência com "
-                     f"{item.requirement}?\"")
+                     f"{MATCH_LABELS[item.match]})")
         if item.evidence:
             lines.append(f"  - O mais próximo nos seus documentos: \"{item.evidence}\"")
         for entry in _plan_for(item.requirement, plan):
@@ -251,7 +251,8 @@ def render(job: Job, job_id: int, result: PrepResult | None, gaps: list[GapItem]
                       "para fechar a lacuna. Não diga que usou o que não usou: a pergunta seguinte expõe.", ""]
     if mitigations:
         lines += ["O que a avaliação sugeriu:", ""]
-        lines += [f"- {entry.get('gap', '')}: {entry.get('mitigation', '')}" for entry in mitigations]
+        for entry in mitigations:
+            lines += [f"- {entry.get('gap', '')}", f"  - Como lidar: {entry.get('mitigation', '')}"]
         lines.append("")
     lines += ["## Suas histórias", ""]
     if stories:

@@ -133,7 +133,7 @@ EVALUATION = {
          "evidence": "Testei desempenho"},
         {"requirement": "Inglês", "importance": "low_signal", "basis": "inferred", "match": "missing"},
     ],
-    "gaps": [{"gap": "AWS", "mitigation": "Diga que não usou e cite o que estuda."}],
+    "gaps": [{"gap": "AWS: a vaga pede e você não usou.", "mitigation": "Diga que não usou e cite o que estuda."}],
 }
 
 
@@ -219,3 +219,10 @@ def test_cli_keeps_the_report_when_claude_fails(project, monkeypatch, capsys):
 def test_cli_unknown_job_fails(project, capsys):
     assert main(["interview", "999"]) == 1
     assert "999" in capsys.readouterr().err
+
+
+def test_gap_lines_read_well_with_any_requirement():
+    # Requisitos reais: "Localização: vaga em São Paulo", "Formação em Engenharia". Não cabem em "experiência com".
+    text = _render()
+    assert "experiência com AWS?" not in text and ".:" not in text
+    assert "Como lidar: Diga que não usou" in text
