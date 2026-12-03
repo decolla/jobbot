@@ -161,3 +161,9 @@ def test_english_pronoun_i_is_not_a_name():
     facts = "Built Kafka pipelines with Python."
     assert unsupported_terms("At the lab I built Kafka pipelines, and I used Python.", facts) == []
     assert unsupported_terms("At the lab I used Kubernetes.", facts) == ["Kubernetes"]
+
+
+def test_number_with_thousands_separator_from_the_facts_is_supported():
+    facts = "O sistema atende cerca de 1.000 usuários."
+    assert unsupported_terms("O sistema que fiz atende cerca de 1.000 usuários.", facts) == []
+    assert unsupported_terms("Atende 2.000 usuários.", facts) == ["número 2"]

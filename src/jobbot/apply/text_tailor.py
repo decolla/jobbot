@@ -74,6 +74,8 @@ def unsupported_terms(text: str, facts: str) -> list[str]:
             token = token.rstrip(".,;:")
             if token == "I":  # o pronome inglês, sempre maiúsculo, não é nome
                 continue
+            if not re.search(r"[^\d.,/-]", token):  # ".000" de "1.000": os números já foram conferidos acima
+                continue
             capital = token[:1].isupper() if position else any(c.isupper() for c in token[1:])
             technical = capital or any(c in token for c in "#+.") or any(c.isdigit() for c in token)
             if token and technical and not token.isdigit() and not _term_in(token, facts_plain, facts_key):
