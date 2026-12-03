@@ -329,7 +329,7 @@ Sem o Claude, junta o que o jobbot já guarda:
 - a recomendação da semana, tirada dos números e nesta ordem:
   1. muitas candidaturas sem resposta;
   2. entrevistas sem proposta;
-  3. nenhuma vaga acima do mínimo (aí o gargalo é o encaixe, e o relatório mostra o motivo de descarte mais comum);
+  3. nenhuma vaga acima do mínimo (aí o gargalo é o encaixe, e a recomendação aponta a tarefa do plano);
   4. abordagens que sobram na semana;
 - a divisão das suas `weekly_hours`;
 - as 5 melhores vagas abertas;

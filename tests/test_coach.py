@@ -77,6 +77,13 @@ def test_relocation_reason_groups_without_the_city():
     assert discard_kind("mudança só a partir de 2027-12: São Paulo, SP") == "mudança só a partir de 2027-12"
 
 
+def test_report_lists_the_done_criteria_and_uses_decimal_comma(conn, tmp_path):
+    db.replace_suggestions(conn, [("project", "Pipeline AWS", ["AWS"], {"done": ["Deploy na AWS", "README"]})])
+    text = render(collect(conn, Settings(), TODAY), Settings(), _profile(), None, tmp_path)
+    assert "  - Deploy na AWS" in text and "['" not in text
+    assert "3,5 h" in text
+
+
 def test_task_is_the_item_in_progress_or_the_first_suggestion(conn):
     first, second = db.replace_suggestions(conn, [("project", "Pipeline AWS", ["AWS"], {}),
                                                   ("course", "Curso SQL", ["SQL"], {})])
@@ -101,9 +108,11 @@ def test_contacts_without_messages_and_jobs_without_contacts(conn):
 # Recomendação, horas e trainee
 
 def test_without_jobs_above_the_minimum_the_bottleneck_is_fit():
-    data = WeekData(today=TODAY, discarded=10, discard_reasons=[("fora das suas cidades", 6)])
+    # O descarte mais comum costuma ser ruído (vagas sênior dos quadros grandes): a recomendação aponta o plano.
+    task = {"id": 1, "title": "Pipeline Kafka na AWS", "status": "suggested", "detail_json": "{}"}
+    data = WeekData(today=TODAY, discarded=10, discard_reasons=[("senioridade fora do perfil", 6)], task=task)
     text = recommendation(data, Settings())
-    assert "score mínimo" in text and "fora das suas cidades" in text and "6 de 10" in text
+    assert "score mínimo" in text and "Pipeline Kafka na AWS" in text and "senioridade" not in text
 
 
 def test_with_good_jobs_and_outreach_left_use_them():

@@ -3,7 +3,7 @@
 Não usa o Claude. Junta o que as outras partes já guardam: vagas avaliadas, descartes das regras, abordagens e
 follow-ups, pendências das candidaturas, o plano de melhoria, um ponto da auditoria do currículo e o funil. A
 recomendação segue regras fixas, na ordem: candidaturas sem resposta, entrevistas sem proposta, falta de vaga
-acima do mínimo e, por fim, abordagens que sobram na semana. Nome de contato não entra no relatório.
+acima do mínimo (com a tarefa do plano por onde começar) e, por fim, abordagens que sobram na semana. Nome de contato não entra no relatório.
 """
 
 from __future__ import annotations
@@ -104,9 +104,8 @@ def recommendation(data: WeekData, settings: Settings) -> str:
         text = (f"Nenhuma vaga aberta passou do score mínimo ({settings.min_score}) nos últimos {RECENT_DAYS} dias: "
                 "o gargalo é o encaixe, não o volume. Use a maior parte das horas no plano de melhoria e deixe a busca "
                 "rodar; abordagem não muda local, nível nem formação.")
-        if data.discard_reasons:
-            kind, count = data.discard_reasons[0]
-            text += f" O descarte mais comum da semana foi \"{kind}\" ({count} de {data.discarded})."
+        if data.task is not None:
+            text += f" Comece por: {data.task['title']}."
         return text
     remaining = max(0, settings.outreach.weekly_limit - data.outreach_usage)
     if remaining:
@@ -172,8 +171,11 @@ def _task_lines(task) -> list[str]:
         return ["Sem plano de melhoria: rode `jobbot gaps` para gerar um a partir das vagas avaliadas."]
     detail = json.loads(task["detail_json"] or "{}")
     lines = [f"- #{task['id']} {task['title']} ({PLAN_STATUS.get(task['status'], task['status'])})"]
-    if detail.get("done"):
-        lines.append(f"- Pronto quando: {detail['done']}")
+    done = detail.get("done")
+    if isinstance(done, list) and done:
+        lines += ["- Pronto quando:", *(f"  - {item}" for item in done)]
+    elif done:
+        lines.append(f"- Pronto quando: {done}")
     if task["status"] == "suggested":
         lines.append(f"- Para começar: `jobbot plan start {task['id']}`")
     lines.append(f"- Ao concluir: `jobbot plan done {task['id']} --link <link>`, e registre o fato com "
@@ -191,7 +193,7 @@ def render(data: WeekData, settings: Settings, profile: Profile, cv_tip, root: P
     split = hours_split(profile.weekly_hours, applications_first=bool(data.above_min))
     if split:
         lines += [f"## Suas {profile.weekly_hours} horas", ""]
-        lines += [f"- {label}: {hours:g} h" for label, hours in split]
+        lines += [f"- {label}: {hours:g} h".replace(".", ",") for label, hours in split]
         lines.append("")
     lines += ["## Vagas", ""]
     for job in data.top_jobs:
