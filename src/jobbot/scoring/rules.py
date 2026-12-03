@@ -133,10 +133,11 @@ def _location_problem(job: Job, plain_title: str, profile: Profile, today: date)
         return None
     relocation = prefs.relocation
     if any(strip_accents(city) in plain for city in relocation.cities):
-        # Estágio é para agora; a mudança só vale depois de relocation.after (a formatura, por exemplo).
-        levels = set(title_levels(plain_title))
-        if levels and levels <= {"estagio"} and relocation.after and today.isoformat()[:len(relocation.after)] < relocation.after:
-            return f"estágio em {job.location}: mudança só a partir de {relocation.after}"
+        # A mudança só vale a partir de relocation.after (a formatura, por exemplo). Antes disso, só passa trainee:
+        # o programa abre inscrição meses antes, e a turma pode começar depois da mudança.
+        before = relocation.after and today.isoformat()[:len(relocation.after)] < relocation.after
+        if before and "trainee" not in title_levels(plain_title):
+            return f"{job.location}: mudança só a partir de {relocation.after}"
         return None
     return f"fora das suas cidades: {job.location}"
 

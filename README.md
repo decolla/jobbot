@@ -147,8 +147,8 @@ O padrão do `profile.example.yaml` é estágio e júnior em tecnologia no Brasi
 - **Cidades** (`locations.cities`): vaga presencial ou híbrida precisa citar uma delas. Não existe raio em km
   (exigiria geocodificação): liste as cidades próximas que você aceita.
 - **Mudança** (`locations.relocation`): cidades para onde você aceita se mudar e a partir de quando (`after`,
-  AAAA-MM). Antes da data, estágio presencial nelas é descartado; os outros níveis passam, e a data de início fica
-  para você e o Claude avaliarem.
+  AAAA-MM). Antes da data, vaga presencial ou híbrida nelas é descartada, menos trainee: o programa abre
+  inscrição meses antes, e a turma pode começar depois da mudança.
 - **Contrato** (`contract_types`): `estagio`, `clt`, `pj`, `temporario`, `freelance`. Vazio aceita todos. Só o tipo
   escrito no título descarta; o da descrição o Claude avalia.
 - **País de residência** (`personal.country`): o país escolhido nos formulários.

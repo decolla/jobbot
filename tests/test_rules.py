@@ -302,12 +302,25 @@ def _relocating(after="2027-12"):
         relocation=dict(after=after, cities=["São Paulo", "Brasília"])))
 
 
-def test_junior_in_relocation_city_passes():
-    assert evaluate(_job(title="Desenvolvedor Júnior", location="São Paulo, SP", modality="onsite"), _relocating()).passed
+def test_junior_in_relocation_city_is_discarded_before_moving():
+    result = evaluate(_job(title="Desenvolvedor Júnior", location="São Paulo, SP", modality="onsite"), _relocating())
+    assert not result.passed and "mudança só a partir de 2027-12" in result.reason
 
 
-def test_level_less_title_in_relocation_city_passes_to_llm():
-    assert evaluate(_job(title="Desenvolvedor Python", location="Brasilia", modality="hybrid"), _relocating()).passed
+def test_level_less_title_in_relocation_city_is_discarded_before_moving():
+    assert not evaluate(_job(title="Desenvolvedor Python", location="Brasilia", modality="hybrid"), _relocating()).passed
+
+
+def test_trainee_in_relocation_city_passes_before_moving():
+    # Programa de trainee abre inscrição meses antes de começar: a turma pode começar depois da mudança.
+    profile = _profile(seniority=["estagio", "trainee", "junior"], locations=_locations(
+        relocation=dict(after="2027-12", cities=["São Paulo"])))
+    assert evaluate(_job(title="Trainee Desenvolvedor 2028", location="São Paulo", modality="hybrid"), profile).passed
+
+
+def test_junior_in_relocation_city_passes_once_moving_is_possible():
+    assert evaluate(_job(title="Desenvolvedor Júnior", location="São Paulo, SP", modality="onsite"),
+                    _relocating(after="2020-01")).passed
 
 
 def test_internship_in_relocation_city_is_discarded_before_moving():
