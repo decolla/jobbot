@@ -304,7 +304,7 @@ def _relocating(after="2027-12"):
 
 def test_junior_in_relocation_city_is_discarded_before_moving():
     result = evaluate(_job(title="Desenvolvedor Júnior", location="São Paulo, SP", modality="onsite"), _relocating())
-    assert not result.passed and "mudança só a partir de 2027-12" in result.reason
+    assert not result.passed and result.reason.startswith("mudança só a partir de 2027-12")
 
 
 def test_level_less_title_in_relocation_city_is_discarded_before_moving():

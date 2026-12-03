@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from jobbot import db, facts, gaps, interview, outreach, pipeline, presence
+from jobbot import coach, db, facts, gaps, interview, outreach, pipeline, presence
 from jobbot.actions.followup import plan_followups
 from jobbot.actions.stories import build_stories, stories_path, write_stories
 from jobbot.apply.text_tailor import build_facts
@@ -600,6 +600,38 @@ def cmd_interview(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cv_tip(root: Path, profile):
+    """O ponto mais grave da auditoria do currículo, sem o Claude. Sem documento legível, nada."""
+    documents = []
+    for relative in [profile.documents.resume, profile.documents.resume_en]:
+        if relative and (root / relative).exists():
+            try:
+                documents.append(cv_audit.load_document(root / relative))
+            except ConfigError:
+                continue
+    findings = cv_audit.audit(documents, profile) if documents else []
+    return next((finding for finding in findings if finding.question or finding.fix), None)
+
+
+def _write_coach(root: Path, settings) -> tuple[Path, str]:
+    profile = load_profile(root)
+    today = date.today()
+    conn = open_db(root)
+    try:
+        data = coach.collect(conn, settings, today)
+    finally:
+        conn.close()
+    path = coach.write_report(root, today, coach.render(data, settings, profile, _cv_tip(root, profile), root))
+    return path, coach.summary(data, settings, path)
+
+
+def cmd_coach(args: argparse.Namespace) -> int:
+    root = project_root()
+    _, text = _write_coach(root, load_settings(root))
+    print(text)
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     root = project_root()
     path, summary = _write_report(root, load_settings(root))
@@ -634,6 +666,18 @@ def cmd_run_daily(args: argparse.Namespace) -> int:
     print(summary)
     for error in notify(settings, load_env(root), f"jobbot: relatório de {date.today().isoformat()}", summary):
         print(f"[AVISO] notificação: {error}")
+    if settings.coach.weekly_day == date.today().weekday():
+        print("== semana ==", flush=True)
+        try:
+            _, text = _write_coach(root, settings)
+        except Exception as exc:  # o relatório do dia já saiu: a falha do coach só é registrada
+            failures.append("semana")
+            print(f"[FALHA] semana: {exc}", file=sys.stderr)
+            traceback.print_exc()
+        else:
+            print(text)
+            for error in notify(settings, load_env(root), f"jobbot: sua semana {coach.week_label(date.today())}", text):
+                print(f"[AVISO] notificação: {error}")
     return 1 if failures else 0
 
 
@@ -845,6 +889,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("report", help="gera o relatório do dia em reports/").set_defaults(func=cmd_report)
     commands.add_parser("stories", help="gera suas histórias para entrevista a partir dos documentos").set_defaults(
         func=cmd_stories)
+    commands.add_parser("coach", help="relatório da semana: prioridades, plano, funil e recomendação").set_defaults(
+        func=cmd_coach)
     interview_parser = commands.add_parser("interview", help="preparação para a entrevista de uma vaga")
     interview_parser.add_argument("job_id", type=int)
     interview_parser.add_argument("--no-llm", action="store_true", help="só lacunas, pesquisa e guia, sem o Claude")

@@ -137,7 +137,7 @@ def _location_problem(job: Job, plain_title: str, profile: Profile, today: date)
         # o programa abre inscrição meses antes, e a turma pode começar depois da mudança.
         before = relocation.after and today.isoformat()[:len(relocation.after)] < relocation.after
         if before and "trainee" not in title_levels(plain_title):
-            return f"{job.location}: mudança só a partir de {relocation.after}"
+            return f"mudança só a partir de {relocation.after}: {job.location}"
         return None
     return f"fora das suas cidades: {job.location}"
 

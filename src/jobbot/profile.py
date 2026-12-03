@@ -9,7 +9,7 @@ import unicodedata
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from xml.etree import ElementTree
 
 import yaml
@@ -216,6 +216,14 @@ class OutreachSettings(_Strict):
     max_messages: int = Field(default=2, ge=1)  # por pessoa, sem resposta; depois para
 
 
+class CoachSettings(_Strict):
+    """Relatório semanal (jobbot coach)."""
+
+    weekly_day: int | None = Field(default=None, ge=0, le=6)  # 0 = segunda ... 6 = domingo; vazio: fora do run-daily
+    # Meses em que costuma abrir a inscrição de trainee, no ano anterior ao começo do programa. Confira cada programa.
+    trainee_months: list[Annotated[int, Field(ge=1, le=12)]] = Field(default_factory=lambda: [8, 9, 10], min_length=1)
+
+
 class Settings(_Strict):
     mode: Literal["dry-run", "approval", "auto"] = "dry-run"
     min_score: int = Field(default=70, ge=0, le=100)
@@ -230,6 +238,7 @@ class Settings(_Strict):
     auto_reply: AutoReplySettings = Field(default_factory=AutoReplySettings)
     followups: FollowupSettings = Field(default_factory=FollowupSettings)
     outreach: OutreachSettings = Field(default_factory=OutreachSettings)
+    coach: CoachSettings = Field(default_factory=CoachSettings)
     cv: CVSettings = Field(default_factory=CVSettings)
 
 

@@ -93,3 +93,7 @@ outreach:
   weekly_limit: 5  # pessoas novas por semana (segunda a domingo)
   followup_after_days: 6
   max_messages: 2  # por pessoa, sem resposta; depois para
+
+coach:
+  weekly_day: null  # 0 = segunda ... 6 = domingo: o run-daily gera e envia o relatório da semana nesse dia
+  trainee_months: [8, 9, 10]  # quando a inscrição de trainee costuma abrir (no ano anterior ao programa)
