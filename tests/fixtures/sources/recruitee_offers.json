@@ -1,0 +1,148 @@
+{
+ "offers": [
+  {
+   "id": 2830731,
+   "slug": "senior-engineering-manager-infra-platform-group",
+   "title": "Senior Engineering Manager - Infra Platform Group",
+   "company_name": "Channable",
+   "location": "Utrecht, Utrecht, Netherlands",
+   "city": "Utrecht",
+   "country": "Netherlands",
+   "country_code": "NL",
+   "state_name": "Utrecht",
+   "remote": false,
+   "hybrid": true,
+   "on_site": false,
+   "careers_url": "https://jobs.channable.com/o/senior-engineering-manager-infra-platform-group",
+   "careers_apply_url": "https://jobs.channable.com/o/senior-engineering-manager-infra-platform-group/c/new",
+   "published_at": "2026-11-25 13:20:12 UTC",
+   "created_at": "2026-11-17 13:35:11 UTC",
+   "experience_code": "mid_level",
+   "employment_type_code": "fulltime_permanent",
+   "description": "<p><span style=\"color:#222222\">At Channable, we're building the future of eCommerce automation - and at the core of that vision is a world-class engineering organization. We are looking for a Senior Engineering Manager to join our Infra Platform Group, where you'll play a key role in scaling core infrastructure, empowering product engineering teams, and driving technical strategy.<br></span></p><h4><strong><span style=\"color:#000000\">🚀 About the role:</span></strong></h4><p><span style=\"color:#222222\">As a Senior Engineering Manager of the Infra Platform Group, you will manage two Haskell/Rust teams (Infra Blue and Infra Red) and one Python team (Python Infrastructure and Performance - PIP). The group consists of three team leads (your direct reports) who manage ~12 individual contributors in total.</span></p><p><span style=\"color:#222222\">These teams work on Channable’s core infrastructure, including services such as a data processing engine and a job scheduler. While scaling our applications to handle another order of magnitude increase in throughput with high speed and responsiveness is key, the work goes far beyond performance. You will focus on building new capabilities for product engineering teams, making their lives easier by delivering unified technical solutions across product groups, foreseeing infrastructure challenges, and collaborating directly with product engineering teams and the CTO to align initiatives with company strategy.<br></span></p><h4><strong><span ",
+   "requirements": "<h4><strong><span style=\"color:#000000\">What do we offer?</span></strong></h4><ul><li><p><span style=\"color:#000000\">Gross annual salary ranging from € 100k-120k, including an 8% holiday allowance and based on a 40-hour work week.&nbsp;</span></p></li><li><p><span style=\"color:#000000\">Stock Appreciation Rights: You can financially profit from Channable’s success.</span></p></li><li><p><span style=\"color:#000000\">Company-wide performance bonus, up to 10% of your annual salary, determined yearly by our founders based on financial planning and targets</span></p></li><li><p><span style=\"color:#000000\">Saving for old age - we have a savings scheme for old age, which can accrue up to 5% of your monthly salary, </span><span style=\"color:#121317\">or you can get an additional +2.5% to your monthly",
+   "locations": [
+    {
+     "id": 64463,
+     "name": "Utrecht",
+     "state": "Utrecht",
+     "country": "Netherlands",
+     "city": "Utrecht",
+     "translations": {
+      "en": {
+       "name": "Utrecht",
+       "city": "Utrecht",
+       "postal_code": "3512 HL",
+       "street": "Kromme Nieuwegracht 66",
+       "note": null
+      }
+     },
+     "country_code": "NL",
+     "postal_code": "3512 HL",
+     "state_code": "UT",
+     "street": "Kromme Nieuwegracht 66",
+     "note": null
+    }
+   ],
+   "status": "published",
+   "department": "Engineering",
+   "close_at": null
+  },
+  {
+   "id": 2793226,
+   "slug": "senior-engineering-manager-core",
+   "title": "Senior Engineering Manager - Core",
+   "company_name": "Channable",
+   "location": "Utrecht, Utrecht, Netherlands",
+   "city": "Utrecht",
+   "country": "Netherlands",
+   "country_code": "NL",
+   "state_name": "Utrecht",
+   "remote": false,
+   "hybrid": true,
+   "on_site": false,
+   "careers_url": "https://jobs.channable.com/o/senior-engineering-manager-core",
+   "careers_apply_url": "https://jobs.channable.com/o/senior-engineering-manager-core/c/new",
+   "published_at": "2026-10-22 12:11:23 UTC",
+   "created_at": "2026-10-22 06:17:49 UTC",
+   "experience_code": "senior_manager",
+   "employment_type_code": "fulltime_permanent",
+   "description": "<p><span style=\"color:#000000\">At </span><strong><span style=\"color:#000000\">Channable</span></strong><span style=\"color:#000000\">, we're building the future of eCommerce automation - and at the core of that vision is a world-class engineering organization. We're looking for a </span><strong><span style=\"color:#000000\">Senior</span></strong><span style=\"color:#000000\"> </span><strong><span style=\"color:#000000\">Engineering Manager</span></strong><span style=\"color:#000000\"> to join our </span><strong><span style=\"color:#000000\">Core Group</span></strong><span style=\"color:#000000\">, where you'll play a key role in integrating eCommerce channels.<br></span></p><h4><strong><span style=\"color:#000000\">🚀 About the role:</span></strong></h4><p><span style=\"color:#000000\">As a Senior Engineering Manager in the Core domain, you will lead an engineering department consisting of 3 team leads (your direct reports) who manage ~11 individual contributors.</span></p><p><span style=\"color:#000000\">You’ll be responsible for delivering maximum impact in the Core domain. You will partner up with an experienced Product Lead, with whom you will define and carry out a department vision, strategy, and roadmap. Engaged team leads and individual contributors are top of mind for you. You can learn more about the Core domain and its scope </span><u><a rel=\"noopener\" target=\"_blank\" href=\"https://www.channable.com/pricing\"><span style=\"color:#1155CC\">here</span></a></u><span style=\"color:#000000\">.</s",
+   "requirements": "<h4><strong><span style=\"color:#000000\">What do we offer?</span></strong></h4><ul><li><p><span style=\"color:#000000\">Gross annual salary ranging from € 100k-120k, including the  8% holiday allowance and based on a 40-hour work week.&nbsp;</span></p></li><li><p><span style=\"color:#000000\">Stock Appreciation Rights: You can financially profit from Channable’s success.</span></p></li><li><p><span style=\"color:#000000\">Company-wide performance bonus, up to 10% of your annual salary, determined yearly by our founders based on financial planning and targets</span></p></li><li><p><span style=\"color:#000000\">Saving for old age - we have a savings scheme for old age, which can accrue up to 5% of your monthly salary, </span><span style=\"color:#121317\">or you can get an additional +2.5% to your month",
+   "locations": [
+    {
+     "id": 64463,
+     "name": "Utrecht",
+     "state": "Utrecht",
+     "country": "Netherlands",
+     "city": "Utrecht",
+     "translations": {
+      "en": {
+       "name": "Utrecht",
+       "city": "Utrecht",
+       "postal_code": "3512 HL",
+       "street": "Kromme Nieuwegracht 66",
+       "note": null
+      }
+     },
+     "country_code": "NL",
+     "postal_code": "3512 HL",
+     "state_code": "UT",
+     "street": "Kromme Nieuwegracht 66",
+     "note": null
+    }
+   ],
+   "status": "published",
+   "department": "Engineering",
+   "close_at": null
+  },
+  {
+   "id": 2789218,
+   "slug": "software-engineer-creatives-team",
+   "title": "Software Engineer - Creatives Team",
+   "company_name": "Channable",
+   "location": "Utrecht, Utrecht, Netherlands",
+   "city": "Utrecht",
+   "country": "Netherlands",
+   "country_code": "NL",
+   "state_name": "Utrecht",
+   "remote": false,
+   "hybrid": true,
+   "on_site": false,
+   "careers_url": "https://jobs.channable.com/o/software-engineer-creatives-team",
+   "careers_apply_url": "https://jobs.channable.com/o/software-engineer-creatives-team/c/new",
+   "published_at": "2026-10-20 09:26:03 UTC",
+   "created_at": "2026-10-19 13:02:56 UTC",
+   "experience_code": "mid_level",
+   "employment_type_code": "fulltime_permanent",
+   "description": "<h4><span style=\"color:#121317\">What’s in it for you (to start with):</span></h4><ul><li><p><span style=\"color:#121317\">Gross monthly salary ranging from € 3.600 to € 5.700 based on a 40-hour work week. This salary range reflects our career framework. Your final role level will be determined throughout the recruitment process, based on alignment with this framework</span></p></li><li><p><span style=\"color:#121317\">8% holiday allowance - 8% of your yearly salary, which is paid together with your May salary</span></p></li><li><p><span style=\"color:#121317\">Saving for old age - we have a savings scheme for old age, which can accrue up to 5% of your monthly salary, or you can get an additional +2.5% to your monthly base salary.</span></p></li></ul><p><span style=\"color:#121317\">And many more benefits that you can read about at the bottom of the job description!</span></p><h4><span style=\"color:#121317\"><br>Your challenges:</span></h4><p><span style=\"color:#121317\">The Creatives team works on and is responsible for our Image Editor and related image-processing features. <br>You will be working on the backend and sometimes a little bit on the frontend of a complex distributed web application. Our tool provides several different services, written in </span><strong><span style=\"color:#121317\">Haskell, Python, and Rust.</span></strong></p><p><span style=\"color:#121317\">In this position, you will be responsible for the architecture, development, and maintenance of new and old image-rel",
+   "requirements": "<h4><span style=\"color:#121317\">The team:</span></h4><p><span style=\"color:#333333\">You will join the Creatives team, consisting of five more Backend engineers, two Frontend engineers, a Product Manager, and a UI/UX designer.&nbsp;</span></p><h4><span style=\"color:#121317\">Who are we?</span></h4><p><span style=\"color:#000000\">Channable was founded in 2014 in the heart of Utrecht and is a fast-growing B2B SaaS platform that offers a fully integrated way to market your products online. We empower marketers and online businesses to manage, scale, and optimize their marketing. We are now a strong team of 320+ diverse individuals from more than 40+ nationalities.</span></p><p><span style=\"color:#000000\">Joining Channable means you’re looking for a bit more than just a job. Diverse as we are, we",
+   "locations": [
+    {
+     "id": 64463,
+     "name": "Utrecht",
+     "state": "Utrecht",
+     "country": "Netherlands",
+     "city": "Utrecht",
+     "translations": {
+      "en": {
+       "name": "Utrecht",
+       "city": "Utrecht",
+       "postal_code": "3512 HL",
+       "street": "Kromme Nieuwegracht 66",
+       "note": null
+      }
+     },
+     "country_code": "NL",
+     "postal_code": "3512 HL",
+     "state_code": "UT",
+     "street": "Kromme Nieuwegracht 66",
+     "note": null
+    }
+   ],
+   "status": "published",
+   "department": "Engineering",
+   "close_at": null
+  }
+ ]
+}

@@ -340,8 +340,9 @@ class Applier:
 
     def _browser(self) -> BrowserSession:
         if self._session is None:
-            self._session = BrowserSession(self.root / "data" / "browser_profile", headless=self.settings.browser.headless)
-            self._session.__enter__()
+            session = BrowserSession(self.root / "data" / "browser_profile", headless=self.settings.browser.headless)
+            # Só guarda depois de abrir: uma sessão que não abriu não tem o que fechar.
+            self._session = session.__enter__()
         return self._session
 
     def _close_browser(self) -> None:

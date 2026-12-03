@@ -1,7 +1,7 @@
 <h1 align="center">jobbot</h1>
 
 <p align="center">
-  <strong>Agente pessoal de candidaturas a vagas de estágio e júnior, rodando na sua máquina.</strong><br>
+  <strong>Agente pessoal de candidaturas a vagas, de qualquer área, nível e país, rodando na sua máquina.</strong><br>
   Busca, avalia, prepara e acompanha candidaturas todo dia, sem inventar nada sobre você.
 </p>
 
@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-594%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-960%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
@@ -50,8 +50,10 @@ flowchart LR
 
 ## O que ele nunca faz
 
-- Inventar fatos. Cartas e respostas usam só o que está em `config/profile.yaml` e `documents/`. Cada afirmação
-  passa por uma checagem de evidência antes de ser usada.
+- Inventar fatos. Cartas, respostas e rascunhos usam só o que está em `config/profile.yaml`,
+  `config/facts.yaml` (fatos que você confirmou) e `documents/`. Cada afirmação passa por uma checagem de
+  evidência antes de ser usada.
+- Publicar ou enviar mensagens por você. Rascunhos de LinkedIn e posts ficam no relatório para você revisar.
 - Resolver testes ou avaliações por você. Ele detecta, registra prazo e link, avisa e gera exercícios **de treino**.
 - Enviar sem você decidir. O modo padrão é `dry-run`; trocar de modo é decisão sua.
 - Ler, guardar ou digitar senhas. Login em portais é feito por você, no navegador. Campo de senha faz o
@@ -81,8 +83,20 @@ uv run playwright install chromium
    Se tiver um currículo em inglês, aponte `documents.resume_en`: as vagas escritas em inglês usam ele na
    pontuação, na carta e no anexo. Histórico, portfólio etc. vão em `documents.extras`. PDFs gerados em LaTeX
    funcionam: os acentos soltos que a extração de texto produz são corrigidos.
-3. **Preferências**: `config/settings.yaml` tem o modo, o score mínimo, o limite diário, as fontes ligadas,
-   o acompanhamento por e-mail, as notificações e a resposta automática.
+3. **Preferências**: `config/settings.yaml` tem o padrão do repositório: modo, score mínimo, limite diário,
+   fontes, acompanhamento por e-mail, notificações e resposta automática. Não edite esse arquivo: ele vai para o
+   git e os testes usam ele. Escreva só o que muda para você em `config/settings.local.yaml` (fora do git), que é
+   combinado por cima, chave a chave (listas são substituídas inteiras):
+
+   ```yaml
+   # config/settings.local.yaml
+   min_score: 75
+   sources:
+     himalayas:
+       enabled: true
+   tracking:
+     email: true
+   ```
 4. **Segredos (opcional)**: copie `.env.example` para `.env`. Só é preciso para ler e-mail (IMAP), enviar
    e-mail (SMTP) ou usar o Telegram. Use uma *senha de app* do seu provedor, nunca a senha principal.
 
@@ -118,6 +132,27 @@ candidatura e pergunta antes de enviar. Rodando agendado, sem terminal, elas fic
 | `approval` | Pede sua confirmação para cada envio. |
 | `auto` | Envia sozinho as vagas com score acima de `min_score`, até `daily_application_limit` por dia. |
 
+## Área, nível e localidade
+
+O padrão do `profile.example.yaml` é estágio e júnior em tecnologia no Brasil, mas tudo vem do seu perfil:
+
+- **Nível** (`seniority`): `estagio`, `trainee`, `junior`, `pleno`, `senior` e `lider`, reconhecidos no título em
+  português, inglês e espanhol ("Pasante", "Semi Senior", "Staff", "Tech Lead"...). A vaga só é descartada se o
+  título trouxer um nível que não está no perfil. Título sem nível vai para o Claude. Quem busca `junior` também
+  aceita trainee.
+- **Área e cargos** (`area`, `target_roles`, `role_synonyms`): a área entra nos textos para o Claude, e os cargos
+  e sinônimos contam como palavra-chave no título. Para outra área, troque também `keywords` e `stack`.
+- **Países** (`locations.countries`, códigos ISO, padrão `[BR]`): vaga em outro país é descartada, inclusive remota
+  ("Remote - US"). Regiões são entendidas: "LATAM", "Europe", "EMEA", "Americas", "Worldwide"...
+- **Cidades** (`locations.cities`): vaga presencial ou híbrida precisa citar uma delas. Não existe raio em km
+  (exigiria geocodificação): liste as cidades próximas que você aceita.
+- **Mudança** (`locations.relocation`): cidades para onde você aceita se mudar e a partir de quando (`after`,
+  AAAA-MM). Antes da data, vaga presencial ou híbrida nelas é descartada, menos trainee: o programa abre
+  inscrição meses antes, e a turma pode começar depois da mudança.
+- **Contrato** (`contract_types`): `estagio`, `clt`, `pj`, `temporario`, `freelance`. Vazio aceita todos. Só o tipo
+  escrito no título descarta; o da descrição o Claude avalia.
+- **País de residência** (`personal.country`): o país escolhido nos formulários.
+
 ## Avaliação de cada vaga
 
 Antes do Claude, regras descartam o que não serve: senioridade, local, anos de experiência, palavras negativas e
@@ -151,11 +186,175 @@ linhas mais relevantes primeiro, em um layout simples que sistemas de recrutamen
 Por padrão o anexo continua sendo o seu PDF original. Para anexar o adaptado, use `cv.upload_tailored: true` no
 `settings.yaml`; para não gerar, `cv.tailor: false`. Ideia do [career-ops](https://github.com/career-ops-hq/career-ops).
 
+## Auditoria do currículo e fatos confirmados
+
+`jobbot cv audit` gera `reports/cv-auditoria.md`, sem chamar o Claude. Ele não reescreve nada: aponta o problema,
+diz como corrigir (com o trecho LaTeX, quando o PDF vem do LaTeX) e transforma cada ponto fraco de conteúdo numa
+**pergunta** para você.
+
+- **Leitura por ATS**: o currículo é lido pelo pypdf (o leitor do jobbot) e, se estiver instalado, pelo Poppler
+  (`pdftotext`). O que aparece nos dois é problema do arquivo; o que aparece só no pypdf depende do leitor de cada
+  ATS. Confere títulos de seção partidos, termos da sua `stack` grudados ou ausentes, palavras quebradas com hífen,
+  acentos montados em pedaços (LaTeX sem `\usepackage[T1]{fontenc}`), páginas e imagens.
+- **Conteúdo**: cargo sem nível, bullets sem número, quantidades vagas ("milhares"), adjetivos sem prova, verbos de
+  autoria grande ("arquitetou"), resumo que promete mais do que a experiência mostra, projetos sem link.
+- **Consistência**: previsão de formatura, idiomas e links comparados com o perfil, e as versões em português e
+  inglês comparadas entre si (medidas diferentes para o mesmo resultado).
+- **Requisitos das vagas boas**: com vagas já pontuadas (`jobbot score`), lista os requisitos que as vagas acima do
+  `min_score` pedem e o currículo não mostra.
+
+A resposta a uma pergunta é um fato verdadeiro. Registre com:
+
+```bash
+uv run jobbot fact add "O sistema atende 1.200 usuários internos" --evidence https://github.com/voce/projeto
+uv run jobbot fact list
+uv run jobbot fact remove 1
+```
+
+O fato vai para `config/facts.yaml` (fora do git), entra no perfil junto com os `facts` do `profile.yaml` e passa a
+valer em cartas, respostas, histórias e mensagens. A evidência pode ser um link ou um arquivo (que precisa existir).
+Cada registro fica na tabela `events`.
+
+## Presença online
+
+`jobbot presence` gera `reports/presenca-online.md`:
+
+- **Rascunhos para o LinkedIn**: 3 headlines (até 220 caracteres), 2 textos para o Sobre (até 2.600) e 3 ideias de
+  post, em português e inglês. Passam pela mesma conferência das cartas: texto com termo, número ou evidência que não
+  esteja nos seus documentos é descartado e listado. Os limites são os do editor do LinkedIn, conferidos em fontes
+  públicas em 2026-12 (não numa página oficial).
+- **Checklist do LinkedIn**: o jobbot não acessa o LinkedIn (os termos proíbem automação); a lista é para você.
+- **Checklist do GitHub**: lido pela API pública, sem login: bio, website, README de perfil, descrição, README e
+  topics dos repositórios, atividade recente e forks. Os repositórios fixados não aparecem na API pública.
+
+`--no-drafts` gera só os checklists, sem chamar o Claude; `--no-github` não lê o GitHub.
+
+## Lacunas e plano de melhoria
+
+`jobbot gaps` lê as avaliações guardadas pelo `jobbot score` e gera `reports/plano-de-melhoria.md`:
+
+- **Lacunas**: os requisitos que você não atende ou atende em parte, nas vagas com score a partir de 40
+  (`--min-score` muda). Peso = importância do requisito × score da vaga; "em parte" vale metade e cada vaga conta
+  uma vez por lacuna. As vagas quase boas pesam porque uma lacuna fechada pode fazer a vaga passar do
+  `min_score`. Requisitos que pedem a mesma coisa com outras palavras são juntados pelo Claude; o código confere
+  os números que ele devolve.
+- **Projetos**: para as 5 maiores lacunas, de 3 a 5 projetos de até 2 semanas, com problema, escopo, stack,
+  critérios de pronto, como mostrar e a linha para o currículo **depois de pronto**, com `[N]` no lugar de cada
+  número a medir. Sugestão que não fecha uma lacuna da lista ou passa de 2 semanas é descartada; número que não
+  está nos seus documentos sai da linha do currículo; trecho citado como "você já fez" precisa estar nos seus
+  documentos. Com `weekly_hours` no perfil, o relatório mostra as horas de cada projeto. O Claude cita as lacunas
+  pelo número da lista, não pelo texto.
+- **O que projeto não resolve**: local, presença, formação concluída, anos de experiência e tarefas próprias da
+  vaga ficam numa lista à parte e não recebem projeto. Se ela pesa mais que as lacunas, o ajuste é na busca.
+- **Cursos**: até 4, só com nome e provedor, sem link (o Claude erra links). Confira link, custo e validade.
+
+Acompanhamento, na tabela `improvement_items` (cada mudança fica em `events`):
+
+```bash
+uv run jobbot plan list
+uv run jobbot plan start 7
+uv run jobbot plan scaffold 7 ~/projetos/pipeline-aws   # README, docs/decisoes.md e .gitignore; só fora deste repositório
+uv run jobbot plan done 7 --link https://github.com/voce/pipeline-aws
+uv run jobbot plan drop 8
+```
+
+O `plan done` mostra o `jobbot fact add` para registrar o resultado com os números reais: só então o projeto
+passa a valer em currículo, cartas e mensagens. Rodar `jobbot gaps` de novo troca as sugestões não começadas;
+o que está em andamento, concluído ou descartado fica. `--no-llm` só recalcula as lacunas.
+
+## Networking
+
+O jobbot não acessa o LinkedIn nem envia mensagens. Ele monta as buscas que você abre, escreve rascunhos que você
+revisa e envia, e conta o que você registrou.
+
+```bash
+uv run jobbot outreach draft 12                 # vagas a partir do min_score; --min-score muda
+uv run jobbot contact add "Nome" --company "Empresa" --relation recruiter --url <perfil>
+uv run jobbot outreach draft 12 --contact 1     # rascunhos para quem vai ler (recrutador, gestor, ex-aluno...)
+uv run jobbot outreach sent 1 --channel linkedin --job 12
+uv run jobbot outreach replied 1
+uv run jobbot outreach due                       # follow-ups vencidos e o limite da semana
+uv run jobbot contact optout 1                   # não contatar mais
+uv run jobbot contact delete 1                   # apaga a pessoa e o histórico dela
+```
+
+`outreach draft` gera `reports/outreach/<id>.md`:
+
+- o motivo do score da vaga, antes de tudo: abordagem não muda local, nível nem formação;
+- **quem procurar**: buscas no Google (`site:linkedin.com/in`) por recrutador, quem lidera o time (o time sai do
+  título, depois do `|`), pessoas do time e ex-alunos da sua faculdade, e a busca de pessoas do LinkedIn;
+- **canais oficiais**: link da vaga, página de carreiras e e-mails que a empresa publicou na vaga;
+- **7 rascunhos**: e-mail para recrutador e para quem lidera o time, pedido de indicação, pedido de conversa de 15
+  minutos, nota de convite, retomada e agradecimento depois da entrevista. Cada um cita um trecho literal da vaga
+  e trechos literais dos seus documentos; termo ou número de fora, nota de convite com mais de 200 caracteres ou
+  mensagem com mais de 150 palavras derrubam o rascunho.
+
+Cadência, em `settings.yaml` (`outreach`): até 5 pessoas novas por semana, de segunda a domingo; follow-up depois
+de 6 dias; no máximo 2 mensagens sem resposta por pessoa, e depois a pessoa fica "sem resposta". Quem respondeu
+sai da cadência. `outreach sent` sempre registra o que você enviou (fica em `events`) e avisa se passou do limite;
+opt-out bloqueia rascunho e registro.
+
+**Dados de terceiros (LGPD)**: guarde só o necessário para a candidatura: nome, cargo, empresa, onde encontrou e
+e-mail público ou dado pela pessoa. Nome e e-mail ficam só no banco: não vão para o Claude (que recebe só a
+relação, como "recrutador(a)"), nem para os relatórios, nem para os eventos, que guardam o número do contato.
+`contact delete` apaga de fato.
+
+## Preparação para entrevista
+
+```bash
+uv run jobbot interview 12            # reports/entrevista/12.md
+uv run jobbot interview 12 --no-llm   # só o que não usa o Claude
+```
+
+- **Perguntas prováveis**, técnicas e comportamentais. Cada uma cita o trecho da vaga que a motiva, diz o que uma
+  boa resposta cobre e traz o seu exemplo na primeira pessoa, com os trechos dos seus documentos que o sustentam.
+  O exemplo é conferido só contra os seus documentos: a tecnologia que só aparece na vaga não sustenta "eu usei".
+  Sem fato que responda, o relatório diz para falar o que você sabe e como aprenderia.
+- **O que a vaga pede e você não tem**, da avaliação guardada: requisito, importância, o que você tem de mais
+  próximo e o item do plano de melhoria que cobre a lacuna.
+- **Suas histórias** (`jobbot stories`), **perguntas para você fazer**, **pesquisa da empresa** em links públicos
+  que você abre (o jobbot não visita nenhum), **como se portar** e **salário**: só onde pesquisar faixas, porque
+  pretensão é decisão sua.
+
+É treino: testes e avaliações da empresa são seus, e o jobbot não os resolve.
+
+## Coach semanal
+
+```bash
+uv run jobbot coach                   # reports/semana-AAAA-WW.md
+```
+
+Sem o Claude, junta o que o jobbot já guarda:
+
+- a recomendação da semana, tirada dos números e nesta ordem:
+  1. muitas candidaturas sem resposta;
+  2. entrevistas sem proposta;
+  3. nenhuma vaga acima do mínimo (aí o gargalo é o encaixe, e a recomendação aponta a tarefa do plano);
+  4. abordagens que sobram na semana;
+- a divisão das suas `weekly_hours`;
+- as 5 melhores vagas abertas;
+- os descartes da semana por tipo;
+- abordagens: limite, follow-ups vencidos, contatos sem mensagem e vagas sem contato;
+- as pendências;
+- a tarefa do plano;
+- o ponto mais grave da auditoria do currículo;
+- o funil.
+
+Com a formatura prevista no perfil e `junior` ou `trainee` em `seniority`, aparece o calendário de trainee: os
+programas que começam depois da formatura costumam abrir inscrição no ano anterior, nos meses de
+`coach.trainee_months` (padrão: agosto a outubro). Confira cada programa.
+
+`coach.weekly_day` (0 = segunda ... 6 = domingo) faz o `run-daily` gerar o relatório nesse dia e mandar o resumo
+pelas notificações ligadas.
+
 ## Fontes
 
 | Fonte | Padrão | Como |
 |---|---|---|
-| Greenhouse e Lever | ligadas | APIs públicas das páginas de carreira. Edite `boards` e `companies` em `settings.yaml`. |
+| Greenhouse e Lever | ligadas | APIs públicas das páginas de carreira. Empresas em `boards`/`companies` ou por `jobbot company add`. |
+| Workable e Recruitee | desligadas | APIs públicas das páginas de carreira. Empresas em `accounts`/`companies` ou por `jobbot company add`. Candidatura fica para você enviar. |
+| Himalayas | desligada | API pública de vagas remotas, filtrada pelo país em que você mora. Termos (conferidos em 2026-12): uso pessoal permitido, citar a fonte (a descrição começa com ela), candidatar pelo link da API, descartar vagas expiradas. |
+| Jooble | desligada | REST API com chave grátis (`JOOBLE_API_KEY` no `.env`), pedida em https://br.jooble.org/api/about: cada país tem a sua chave, e a de jooble.org só traz vagas dos EUA. Agrega vagas locais. Só o resumo da vaga; candidatura sua. |
 | Programathor | ligada | Páginas públicas. A candidatura exige login, então fica para você enviar. |
 | Gupy | desligada | Os termos de uso proíbem agregar ou copiar partes da plataforma. |
 | Vagas.com | desligada | Os termos de uso proíbem reproduzir o conteúdo. |
@@ -163,10 +362,30 @@ Por padrão o anexo continua sendo o seu PDF original. Para anexar o adaptado, u
 
 Gupy e Vagas.com estão implementadas. Ligar ou não é decisão sua, depois de ler os termos.
 
-Ficaram de fora de propósito: a API do SmartRecruiters proíbe robôs no `robots.txt` (só libera o do LinkedIn), e a
-do Ashby (Nubank) responde ao `robots.txt` com acesso negado, que o jobbot trata como proibido. Para seguir uma
-empresa nova no Greenhouse ou no Lever, acrescente o nome que aparece na URL de vagas dela
-(`job-boards.greenhouse.io/<nome>` ou `jobs.lever.co/<nome>`) em `boards` ou `companies`.
+Ficaram de fora de propósito, porque o `robots.txt` proíbe: a API do SmartRecruiters (só libera o robô do
+LinkedIn), a do Ashby (Nubank; responde ao `robots.txt` com acesso negado, que o jobbot trata como proibido), a do
+Eightfold (Mercado Livre), a do Remotive (`/api/*`) e a da Adzuna (`api.adzuna.com` proíbe tudo).
+
+### Empresas-alvo
+
+Dê a URL da página de carreiras e o jobbot descobre o sistema de vagas (ATS):
+
+```bash
+uv run jobbot company add https://carreiras.ifood.com.br/ --name iFood
+# iFood: greenhouse/ifoodcarreiras monitorada; 71 vaga(s) abertas agora.
+uv run jobbot company list
+uv run jobbot company sync      # acrescenta as target_companies do perfil que têm careers_url
+uv run jobbot company remove <id>
+```
+
+- Ele olha a própria URL (se já for do ATS) ou baixa a página, respeitando `robots.txt`, e procura links de
+  Greenhouse, Lever, Workable, Recruitee, Ashby, Gupy, Eightfold, Workday, SmartRecruiters, InHire e Teamtailor.
+- Se o ATS tem fonte no jobbot, ele confere que o board responde e a empresa entra no `jobbot search` seguinte,
+  mesmo que a fonte esteja desligada no `settings.yaml`.
+- Se não tem, a empresa fica registrada como **manual**, com o motivo: acompanhe pelos alertas do LinkedIn ou
+  com `jobbot add <url>`.
+- Página montada por JavaScript, sem os links no HTML, aparece como "portal próprio". Nesse caso, passe a URL do
+  ATS direto, se você souber (`https://boards.greenhouse.io/<nome>`).
 
 **LinkedIn e Indeed sem automação**, de dois jeitos:
 
@@ -285,6 +504,7 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot score` | Filtra por regras e pontua com o Claude (até `max_scores_per_run` por vez) |
 | `jobbot apply [--mode M] [--retry-blocked]` | Prepara e envia conforme o modo |
 | `jobbot add <url>` | Registra uma vaga cujo texto você copiou |
+| `jobbot company add <url> [--name N]` / `list` / `sync` / `remove <id>` | Empresas-alvo: detecta o ATS e acompanha |
 | `jobbot approve <id>` / `reject <id>` | Envia ou descarta uma candidatura |
 | `jobbot done <id>` | Registra uma candidatura que você enviou à mão |
 | `jobbot login <url>` | Abre o navegador para você entrar em um portal |
@@ -292,11 +512,22 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot resolve <id>` | Fecha uma pendência |
 | `jobbot report` | Gera o relatório do dia |
 | `jobbot stories` | Gera suas histórias para entrevista |
+| `jobbot cv audit` | Auditoria do currículo em `reports/cv-auditoria.md` |
+| `jobbot fact add "<fato>" [--evidence E]` / `list` / `remove <n>` | Fatos verdadeiros que não estão no currículo |
+| `jobbot presence [--no-drafts] [--no-github]` | Rascunhos de LinkedIn e checklists em `reports/presenca-online.md` |
+| `jobbot gaps [--min-score N] [--no-llm]` | Lacunas das vagas avaliadas e plano em `reports/plano-de-melhoria.md` |
+| `jobbot plan list` / `start` / `done <id> [--link L]` / `drop` / `scaffold <id> <pasta>` | Acompanha o plano de melhoria |
+| `jobbot contact add "<nome>"` / `list` / `optout <id>` / `delete <id>` | Pessoas para networking (só no banco) |
+| `jobbot outreach draft <vaga> [--contact C]` / `sent <c> --channel` / `replied <c>` / `due` | Abordagens e cadência |
+| `jobbot interview <vaga> [--no-llm]` | Preparação para entrevista em `reports/entrevista/<vaga>.md` |
+| `jobbot coach` | Relatório da semana em `reports/semana-AAAA-WW.md` |
 | `jobbot run-daily` | Tudo em sequência |
 
 ## Auditoria
 
-Tudo fica em `data/jobbot.db` (SQLite). A tabela `events` registra cada ação: candidatura preparada, enviada,
+Tudo fica em `data/jobbot.db` (SQLite). O schema é versionado (`PRAGMA user_version`): ao abrir um banco
+antigo, o jobbot faz uma cópia `data/jobbot.db.bak-v<versão>-<data>` e aplica as migrações em transação, sem
+perder dados. Banco criado por uma versão mais nova é recusado. A tabela `events` registra cada ação: candidatura preparada, enviada,
 parada, etapa detectada, resposta automática. Respostas sensíveis aparecem como `***`. A tabela `logs` guarda
 erros e avisos. Para ver os envios, por exemplo:
 
@@ -313,6 +544,30 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
 - O leitor de alertas do LinkedIn e do Indeed foi feito com e-mails de exemplo. Se um alerta real não render vagas,
   o relatório avisa, e o parser precisa de ajuste com um e-mail real.
 - A classificação de e-mails por regras cobre frases comuns em português e inglês. O resto vai ao Claude.
+- Workable, Recruitee e Himalayas foram testados contra respostas reais salvas em 2026-12. O Jooble só com o
+  formato da documentação: em 2026-12 uma chave real de jooble.org trouxe vagas dos EUA ("developer" em New York)
+  e nenhuma para buscas no Brasil, e recebeu 403 em br.jooble.org. O cadastro pede telefone; uma chave que
+  funcione em br.jooble.org ainda não foi obtida nem testada. Nessas quatro fontes a candidatura é sempre manual: o preenchimento
+  automático só foi testado com Greenhouse e Lever.
+- A detecção de ATS lê o HTML da página. Páginas que carregam as vagas por JavaScript ou bloqueiam robôs (403)
+  ficam como "portal próprio" ou dão erro.
+- A auditoria do currículo foi calibrada com currículos feitos em LaTeX (pdfTeX). Em PDFs de Word ou Canva, as
+  checagens de leitura valem, mas os trechos de correção são genéricos. Os ajustes de LaTeX sugeridos são práticas
+  conhecidas, não testadas aqui: não há LaTeX instalado no ambiente de desenvolvimento.
+- Os rascunhos de abordagem nunca foram enviados a ninguém durante o desenvolvimento. O limite de 200
+  caracteres da nota de convite e o número de notas por mês da conta gratuita vêm de fontes públicas (2026-12),
+  não de uma página oficial do LinkedIn. As buscas dependem do que o Google indexa.
+- As lacunas dependem das avaliações do Claude (`jobbot score`): com poucas vagas avaliadas, o peso diz pouco.
+  O agrupamento de requisitos parecidos e as sugestões de projeto e curso também são do Claude; o código confere
+  a forma (lacuna da lista, prazo, números, trechos citados), não a qualidade da ideia.
+- As perguntas de entrevista são palpites do Claude a partir da vaga, conferidos na forma (trecho da vaga,
+  exemplo sustentado pelos seus documentos), nunca comparados com entrevistas reais. Os meses de trainee são um
+  padrão (`coach.trainee_months`), não uma consulta aos programas. O coach só foi rodado com o banco de
+  desenvolvimento, não ao longo de semanas reais.
+- Os rascunhos de LinkedIn são conferidos contra os seus documentos, mas o tom e a escolha do que destacar são do
+  Claude. Revise antes de usar.
+- Os países e regiões reconhecidos estão em `src/jobbot/geo.py`. Um país fora da lista não é reconhecido no local
+  da vaga: a vaga passa para o Claude avaliar.
 
 ## Desenvolvimento
 

@@ -6,7 +6,7 @@ import pytest
 
 from jobbot.profile import SourceSettings
 from jobbot.sources import SOURCES, build_sources
-from jobbot.sources.base import PoliteClient, SourceFormatChanged
+from jobbot.sources.base import PoliteClient, SourceFormatChanged, html_to_text
 from jobbot.sources.greenhouse import GreenhouseSource, parse_board
 from jobbot.sources.gupy import parse_search as parse_gupy
 from jobbot.sources.lever import LeverSource, parse_postings
@@ -197,3 +197,12 @@ def test_every_configured_source_is_registered():
     repo_settings = Path(__file__).resolve().parents[1] / "config" / "settings.yaml"
     names = set(yaml.safe_load(repo_settings.read_text(encoding="utf-8"))["sources"])
     assert names <= set(SOURCES)
+
+
+@pytest.mark.parametrize("markup", [
+    "&lt;p&gt;Nossa Cultura&lt;/p&gt;&lt;/h2&",  # descrição cortada no meio da entidade
+    "<p>Nossa Cultura</p></h2",
+    "<p>Nossa Cultura</p><stro",
+])
+def test_html_to_text_drops_tag_cut_at_the_end(markup):
+    assert html_to_text(markup) == "Nossa Cultura"

@@ -9,7 +9,7 @@ import unicodedata
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from xml.etree import ElementTree
 
 import yaml
@@ -17,10 +17,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from jobbot.models import detect_language
+from jobbot.geo import normalize_country
+from jobbot.models import detect_language, strip_accents
 
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 EXAMPLE_EMAIL_DOMAIN = "@exemplo.com"
+# Do primeiro emprego à liderança. As regras reconhecem cada nível no título da vaga.
+SENIORITY_LEVELS = ("estagio", "trainee", "junior", "pleno", "senior", "lider")
+CONTRACT_TYPES = ("estagio", "clt", "pj", "temporario", "freelance")
 
 
 class ConfigError(Exception):
@@ -40,6 +44,12 @@ class Personal(_Strict):
     linkedin: str = ""
     github: str = ""
     portfolio: str = ""
+    country: str = "BR"  # onde você mora: país padrão nos formulários
+
+    @field_validator("country")
+    @classmethod
+    def _known_country(cls, value: str) -> str:
+        return normalize_country(value)
 
 
 class Education(_Strict):
@@ -49,11 +59,23 @@ class Education(_Strict):
     expected_graduation: str = ""
 
 
+class Relocation(_Strict):
+    after: str = ""  # AAAA-MM a partir de quando pode se mudar; vazio: já pode
+    cities: list[str] = Field(default_factory=list)
+
+
 class Locations(_Strict):
     cities: list[str] = Field(default_factory=list)
     remote: bool = True
     hybrid: bool = True
     onsite: bool = False
+    countries: list[str] = Field(default_factory=lambda: ["BR"])  # onde pode trabalhar (códigos ISO)
+    relocation: Relocation = Field(default_factory=Relocation)
+
+    @field_validator("countries")
+    @classmethod
+    def _known_countries(cls, values: list[str]) -> list[str]:
+        return [normalize_country(value) for value in values]
 
 
 class SalaryRange(_Strict):
@@ -88,9 +110,19 @@ class SavedAnswer(_Strict):
         return value
 
 
+class TargetCompany(_Strict):
+    name: str
+    careers_url: str = ""
+
+
 class Profile(_Strict):
     personal: Personal
     objective: str
+    area: str = "tecnologia"  # área de atuação, usada nos textos para o Claude
+    target_roles: list[str] = Field(default_factory=list)  # cargos buscados; no título, passam pelo filtro
+    role_synonyms: list[str] = Field(default_factory=list)  # outros nomes dos mesmos cargos (en, es...)
+    contract_types: list[str] = Field(default_factory=list)  # vazio: aceita qualquer contrato
+    target_companies: list[TargetCompany] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     seniority: list[str]
     stack: list[str] = Field(default_factory=list)
@@ -102,8 +134,27 @@ class Profile(_Strict):
     dealbreakers: list[str] = Field(default_factory=list)
     facts: list[str] = Field(default_factory=list)
     availability: str = ""
+    weekly_hours: int | None = Field(default=None, ge=1, le=80)  # horas por semana para o plano de melhoria
     saved_answers: list[SavedAnswer] = Field(default_factory=list)
     documents: Documents
+
+    @field_validator("seniority")
+    @classmethod
+    def _known_levels(cls, values: list[str]) -> list[str]:
+        normalized = [strip_accents(value).strip() for value in values]
+        unknown = [value for value, plain in zip(values, normalized) if plain not in SENIORITY_LEVELS]
+        if unknown:
+            raise ValueError(f"nível desconhecido: {', '.join(unknown)} (use {', '.join(SENIORITY_LEVELS)})")
+        return normalized
+
+    @field_validator("contract_types")
+    @classmethod
+    def _known_contracts(cls, values: list[str]) -> list[str]:
+        normalized = [strip_accents(value).strip() for value in values]
+        unknown = [value for value, plain in zip(values, normalized) if plain not in CONTRACT_TYPES]
+        if unknown:
+            raise ValueError(f"contrato desconhecido: {', '.join(unknown)} (use {', '.join(CONTRACT_TYPES)})")
+        return normalized
 
     @property
     def is_example(self) -> bool:
@@ -157,6 +208,22 @@ class FollowupSettings(_Strict):
     max_attempts: int = Field(default=2, ge=0)
 
 
+class OutreachSettings(_Strict):
+    """Abordagens de networking: quem envia é você; o jobbot conta e avisa."""
+
+    weekly_limit: int = Field(default=5, ge=0)  # pessoas novas por semana (seg a dom)
+    followup_after_days: int = Field(default=6, ge=1)
+    max_messages: int = Field(default=2, ge=1)  # por pessoa, sem resposta; depois para
+
+
+class CoachSettings(_Strict):
+    """Relatório semanal (jobbot coach)."""
+
+    weekly_day: int | None = Field(default=None, ge=0, le=6)  # 0 = segunda ... 6 = domingo; vazio: fora do run-daily
+    # Meses em que costuma abrir a inscrição de trainee, no ano anterior ao começo do programa. Confira cada programa.
+    trainee_months: list[Annotated[int, Field(ge=1, le=12)]] = Field(default_factory=lambda: [8, 9, 10], min_length=1)
+
+
 class Settings(_Strict):
     mode: Literal["dry-run", "approval", "auto"] = "dry-run"
     min_score: int = Field(default=70, ge=0, le=100)
@@ -170,6 +237,8 @@ class Settings(_Strict):
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     auto_reply: AutoReplySettings = Field(default_factory=AutoReplySettings)
     followups: FollowupSettings = Field(default_factory=FollowupSettings)
+    outreach: OutreachSettings = Field(default_factory=OutreachSettings)
+    coach: CoachSettings = Field(default_factory=CoachSettings)
     cv: CVSettings = Field(default_factory=CVSettings)
 
 
@@ -195,26 +264,59 @@ def load_env(root: Path | None = None) -> dict[str, str]:
     return {**values, **os.environ}
 
 
-def _load_yaml_model(path: Path, model: type[BaseModel]):
+def _read_yaml(path: Path) -> dict:
     if not path.exists():
         raise ConfigError(f"{path.name} não encontrado em {path.parent}")
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path.name} não é um YAML válido: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path.name} precisa ser um mapa de chaves e valores")
+    return data
+
+
+def _validate(data: dict, model: type[BaseModel], name: str):
     try:
         return model.model_validate(data)
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
-        raise ConfigError(f"{path.name}: {problems}") from exc
+        raise ConfigError(f"{name}: {problems}") from exc
+
+
+def _load_yaml_model(path: Path, model: type[BaseModel]):
+    return _validate(_read_yaml(path), model, path.name)
+
+
+def deep_merge(base: dict, override: dict) -> dict:
+    """Mapas são combinados chave a chave; listas e valores simples do override substituem os da base."""
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def load_profile(root: Path | None = None) -> Profile:
-    return _load_yaml_model((root or project_root()) / "config" / "profile.yaml", Profile)
+    """profile.yaml mais os fatos confirmados em config/facts.yaml (jobbot fact add)."""
+    from jobbot.facts import merged_facts  # facts.py usa este módulo
+
+    root = root or project_root()
+    profile = _load_yaml_model(root / "config" / "profile.yaml", Profile)
+    facts = merged_facts(profile.facts, root)
+    return profile.model_copy(update={"facts": facts}) if facts != profile.facts else profile
 
 
 def load_settings(root: Path | None = None) -> Settings:
-    return _load_yaml_model((root or project_root()) / "config" / "settings.yaml", Settings)
+    """settings.yaml (padrão, no git) com settings.local.yaml (suas preferências, fora do git) por cima."""
+    config = (root or project_root()) / "config"
+    data, name = _read_yaml(config / "settings.yaml"), "settings.yaml"
+    local = config / "settings.local.yaml"
+    if local.exists():
+        data, name = deep_merge(data, _read_yaml(local)), "settings.yaml + settings.local.yaml"
+    return _validate(data, Settings, name)
 
 
 # Acentos que o pypdf extrai soltos de PDFs gerados por LaTeX, com o caractere combinante equivalente.
@@ -260,13 +362,32 @@ def resume_text_for(root: Path, profile: Profile, job, cache: dict[str, str] | N
     return cache[path]
 
 
+IMAP_KEYS = ("IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD")
+SMTP_KEYS = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "NOTIFY_EMAIL_TO")
+
+
+def _mail_issues(settings: Settings, env: dict[str, str]) -> list[SetupIssue]:
+    """E-mail ligado sem credenciais no .env: a etapa falharia todo dia sem explicar por quê."""
+    issues = []
+    reading = settings.tracking.email or settings.sources.get("email_alerts", SourceSettings()).enabled
+    missing = [key for key in IMAP_KEYS if not env.get(key)]
+    if reading and missing:
+        issues.append(SetupIssue("warning", f"leitura de e-mail ligada, mas falta no .env: {', '.join(missing)}"))
+    missing = [key for key in SMTP_KEYS if not env.get(key)]
+    if settings.notifications.email and missing:
+        issues.append(SetupIssue("warning", f"notificação por e-mail ligada, mas falta no .env: {', '.join(missing)}"))
+    return issues
+
+
 def check_setup(root: Path | None = None) -> list[SetupIssue]:
     root = root or project_root()
     issues: list[SetupIssue] = []
     try:
-        load_settings(root)
+        settings = load_settings(root)
     except ConfigError as exc:
         issues.append(SetupIssue("error", str(exc)))
+    else:
+        issues += _mail_issues(settings, load_env(root))
     try:
         profile = load_profile(root)
     except ConfigError as exc:

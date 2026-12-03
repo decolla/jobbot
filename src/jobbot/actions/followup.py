@@ -12,6 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from jobbot import db
+from jobbot.actions.cadence import next_step
 from jobbot.models import detect_language
 from jobbot.profile import Profile, Settings
 
@@ -93,15 +94,16 @@ def plan_followups(conn: sqlite3.Connection, root: Path, profile: Profile, setti
             since = _day(last["completed_at"] or last["created_at"])  # a semana conta de quando foi feito
         else:
             since = _day(app["submitted_at"])
-        if (today - since).days < config.after_days:
+        step = next_step(since, len(items), config.max_attempts, config.after_days, today)
+        if step.action == "wait":
             continue
-        if len(items) >= config.max_attempts:
+        if step.action == "stop":
             db.add_stage(conn, app["id"], "no_response", "followup")
             db.log_event(conn, "no_response", application_id=app["id"], job_id=app["job_id"],
                          payload={"stage": "no_response"})
             summary.cold += 1
             continue
-        attempt = len(items) + 1
+        attempt = step.attempt
         job = db.get_job(conn, app["job_id"])
         language = detect_language(f"{job['title']}\n{job['description']}")
         item_id = db.add_action_item(conn, app["id"], KIND, f"Follow-up {attempt}: {app['title']}",

@@ -28,8 +28,9 @@ def build_http(settings: Settings) -> PoliteClient:
     return PoliteClient(settings.http.min_delay_seconds, settings.http.max_delay_seconds)
 
 
-def build_enabled_sources(settings: Settings) -> list[Source]:
-    return build_sources(settings.sources, build_http(settings))
+def build_enabled_sources(settings: Settings, companies: dict[str, list[str]] | None = None) -> list[Source]:
+    """Fontes ligadas e, com `companies` (db.monitored_companies), as empresas-alvo da tabela companies."""
+    return build_sources(settings.sources, build_http(settings), extra=companies)
 
 
 def build_llm(settings: Settings) -> ClaudeClient:
@@ -73,11 +74,13 @@ class ScoreSummary:
 
 
 def _apply_rules(conn: sqlite3.Connection, profile: Profile, summary: ScoreSummary) -> None:
+    """Regras nas vagas novas e de novo nas que esperam o Claude: o perfil pode ter mudado desde então."""
     with db.transaction(conn):
-        for row in db.jobs_by_status(conn, "new"):
+        for row in [*db.jobs_by_status(conn, "new"), *db.jobs_by_status(conn, "filtered")]:
             result = evaluate(Job.from_row(row), profile)
             if result.passed:
-                db.set_job_status(conn, row["id"], "filtered")
+                if row["status"] == "new":
+                    db.set_job_status(conn, row["id"], "filtered")
             else:
                 db.set_job_status(conn, row["id"], "discarded", result.reason)
                 summary.discarded += 1

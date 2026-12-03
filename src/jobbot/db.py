@@ -10,7 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from jobbot.models import Job
+from jobbot.models import Job, match_key
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -103,27 +103,143 @@ def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+class SchemaError(Exception):
+    """O banco não pode ser aberto por esta versão do jobbot."""
+
+
+# Colunas criadas antes do versionamento: bancos sem versão ganham a coluna sem perder dados.
+LEGACY_COLUMNS = {"jobs": {"evaluation_json": "TEXT"}, "action_items": {"completed_at": "TEXT"}}
+
+# Versão 1 é o SCHEMA acima mais LEGACY_COLUMNS. Daqui em diante, cada mudança entra no fim desta lista como
+# (versão, comandos), e nunca se altera uma migração já publicada: bancos de quem já rodou não a repetem.
+MIGRATIONS: list[tuple[int, list[str]]] = [
+    # 2: empresas-alvo (jobbot company add). monitored = o ATS tem fonte no jobbot; note explica quando não tem.
+    (2, [
+        """CREATE TABLE companies (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL UNIQUE,
+            careers_url TEXT NOT NULL DEFAULT '',
+            ats TEXT NOT NULL,
+            slug TEXT NOT NULL DEFAULT '',
+            monitored INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '',
+            added_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX idx_companies_ats_slug ON companies(ats, slug)",
+    ]),
+    # 3: plano de melhoria (jobbot gaps e jobbot plan). status: suggested | doing | done | dropped.
+    (3, [
+        """CREATE TABLE improvement_items (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            title_key TEXT NOT NULL,
+            gaps_json TEXT NOT NULL DEFAULT '[]',
+            detail_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'suggested',
+            link TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            done_at TEXT
+        )""",
+        "CREATE INDEX idx_improvement_items_status ON improvement_items(status)",
+    ]),
+    # 4: networking (jobbot contact e outreach). Os nomes ficam só aqui: delete apaga a pessoa e as mensagens.
+    # contacts.status: new | contacted | replied | no_response.
+    (4, [
+        """CREATE TABLE contacts (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL,
+            company TEXT NOT NULL DEFAULT '',
+            company_key TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT '',
+            relation TEXT NOT NULL DEFAULT 'other',
+            url TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new',
+            do_not_contact INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (name_key, company_key)
+        )""",
+        """CREATE TABLE outreach_messages (
+            id INTEGER PRIMARY KEY,
+            contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+            job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+            channel TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT '',
+            attempt INTEGER NOT NULL,
+            sent_at TEXT NOT NULL,
+            replied_at TEXT
+        )""",
+        "CREATE INDEX idx_outreach_messages_contact ON outreach_messages(contact_id)",
+    ]),
+]
+
+
+def _latest_version() -> int:
+    return MIGRATIONS[-1][0] if MIGRATIONS else 1
+
+
+SCHEMA_VERSION = _latest_version()
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     # isolation_level=None: cada comando confirma sozinho; o UPDATE de claim é atômico por si só.
     conn = sqlite3.connect(path, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(SCHEMA)
-    _migrate(conn)
+    try:
+        _migrate(conn, path)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
-# Colunas criadas depois da primeira versão: bancos antigos ganham a coluna sem perder dados.
-MIGRATIONS = {"jobs": {"evaluation_json": "TEXT"}, "action_items": {"completed_at": "TEXT"}}
+def _user_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
-    for table, columns in MIGRATIONS.items():
-        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-        for name, kind in columns.items():
-            if name not in existing:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+def _backup(conn: sqlite3.Connection, path: Path, version: int) -> None:
+    """Cópia do banco antes de qualquer migração, ao lado dele."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = sqlite3.connect(path.with_name(f"{path.name}.bak-v{version}-{stamp}"))
+    try:
+        conn.backup(target)
+    finally:
+        target.close()
+
+
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
+    version, latest = _user_version(conn), _latest_version()
+    if version > latest:
+        raise SchemaError(f"{path.name} foi criado por uma versão mais nova do jobbot (schema {version}; "
+                          f"esta conhece até {latest}). Atualize o jobbot.")
+    if version == latest:
+        return
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'").fetchone():
+        _backup(conn, path, version)
+    if version < 1:
+        conn.executescript(SCHEMA)  # idempotente; executescript confirma sozinho, por isso fica fora da transação
+        with transaction(conn):
+            for table, columns in LEGACY_COLUMNS.items():
+                existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in existing:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            conn.execute("PRAGMA user_version = 1")
+    for target, statements in MIGRATIONS:
+        if target <= _user_version(conn):
+            continue
+        with transaction(conn):
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {int(target)}")
 
 
 @contextmanager
@@ -382,3 +498,162 @@ def mark_message_seen(conn: sqlite3.Connection, message_id: str) -> bool:
         "INSERT OR IGNORE INTO seen_messages (message_id, seen_at) VALUES (?, ?)", (message_id, _now())
     )
     return cursor.rowcount == 1
+
+
+def add_company(conn: sqlite3.Connection, name: str, careers_url: str, ats: str, slug: str, monitored: bool,
+                note: str = "") -> tuple[int, bool]:
+    """Registra a empresa-alvo. Retorna (id, criada); a mesma empresa ou o mesmo board não entram de novo."""
+    key = match_key(name)
+    row = conn.execute("SELECT id FROM companies WHERE name_key = ?", (key,)).fetchone()
+    if row is None and slug:
+        row = conn.execute("SELECT id FROM companies WHERE ats = ? AND slug = ?", (ats, slug)).fetchone()
+    if row:
+        return row["id"], False
+    cursor = conn.execute(
+        """INSERT INTO companies (name, name_key, careers_url, ats, slug, monitored, note, added_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (name, key, careers_url, ats, slug, int(monitored), note, _now()),
+    )
+    return cursor.lastrowid, True
+
+
+def list_companies(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM companies ORDER BY name_key").fetchall()
+
+
+def remove_company(conn: sqlite3.Connection, company_id: int) -> bool:
+    return conn.execute("DELETE FROM companies WHERE id = ?", (company_id,)).rowcount == 1
+
+
+def monitored_companies(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """ATS -> nomes das empresas nele, para as fontes acompanharem além do que está em settings.yaml."""
+    found: dict[str, list[str]] = {}
+    for row in conn.execute("SELECT ats, slug FROM companies WHERE monitored = 1 ORDER BY id"):
+        found.setdefault(row["ats"], []).append(row["slug"])
+    return found
+
+
+# Plano de melhoria
+
+def replace_suggestions(conn: sqlite3.Connection, suggestions: list[tuple[str, str, list[str], dict]]) -> list[int]:
+    """Troca as sugestões ainda não começadas pelas novas (tipo, título, lacunas, detalhes).
+
+    O que já foi começado, concluído ou descartado fica, e uma sugestão com o mesmo título de um desses não entra
+    de novo. Retorna os ids das que entraram, na ordem.
+    """
+    ids = []
+    with transaction(conn):
+        conn.execute("DELETE FROM improvement_items WHERE status = 'suggested'")
+        taken = {row["title_key"] for row in conn.execute("SELECT title_key FROM improvement_items")}
+        for kind, title, gaps, detail in suggestions:
+            key = match_key(title)
+            if not key or key in taken:
+                continue
+            taken.add(key)
+            cursor = conn.execute(
+                """INSERT INTO improvement_items (kind, title, title_key, gaps_json, detail_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (kind, title, key, json.dumps(gaps, ensure_ascii=False), json.dumps(detail, ensure_ascii=False), _now()),
+            )
+            ids.append(cursor.lastrowid)
+    return ids
+
+
+def list_improvements(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM improvement_items ORDER BY id").fetchall()
+
+
+def get_improvement(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM improvement_items WHERE id = ?", (item_id,)).fetchone()
+
+
+def set_improvement_status(conn: sqlite3.Connection, item_id: int, status: str, link: str = "") -> None:
+    """Muda o estado e guarda a data da mudança: começo (doing) e conclusão (done). O link fica com a conclusão."""
+    stamp = _now()
+    conn.execute(
+        """UPDATE improvement_items SET status = ?,
+               started_at = CASE WHEN ? = 'doing' AND started_at IS NULL THEN ? ELSE started_at END,
+               done_at = CASE WHEN ? = 'done' THEN ? ELSE done_at END,
+               link = CASE WHEN ? != '' THEN ? ELSE link END
+           WHERE id = ?""",
+        (status, status, stamp, status, stamp, link, link, item_id),
+    )
+
+
+# Networking
+
+CONTACT_RELATIONS = ("recruiter", "manager", "team", "alumni", "other")
+
+
+def add_contact(conn: sqlite3.Connection, name: str, company: str = "", role: str = "", relation: str = "other",
+                url: str = "", email: str = "", notes: str = "") -> tuple[int, bool]:
+    """Registra a pessoa. Retorna (id, criado); o mesmo nome na mesma empresa não entra de novo."""
+    name_key, company_key = match_key(name), match_key(company)
+    row = conn.execute("SELECT id FROM contacts WHERE name_key = ? AND company_key = ?", (name_key, company_key)).fetchone()
+    if row:
+        return row["id"], False
+    now = _now()
+    cursor = conn.execute(
+        """INSERT INTO contacts (name, name_key, company, company_key, role, relation, url, email, notes,
+                                 created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (name, name_key, company, company_key, role, relation, url, email, notes, now, now),
+    )
+    return cursor.lastrowid, True
+
+
+def list_contacts(conn: sqlite3.Connection, company: str | None = None) -> list[sqlite3.Row]:
+    if company is not None:
+        return conn.execute("SELECT * FROM contacts WHERE company_key = ? ORDER BY name_key",
+                            (match_key(company),)).fetchall()
+    return conn.execute("SELECT * FROM contacts ORDER BY company_key, name_key").fetchall()
+
+
+def get_contact(conn: sqlite3.Connection, contact_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+
+
+def delete_contact(conn: sqlite3.Connection, contact_id: int) -> bool:
+    """Apaga de fato: a pessoa e o histórico de mensagens (ON DELETE CASCADE)."""
+    return conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,)).rowcount == 1
+
+
+def set_contact_status(conn: sqlite3.Connection, contact_id: int, status: str) -> None:
+    conn.execute("UPDATE contacts SET status = ?, updated_at = ? WHERE id = ?", (status, _now(), contact_id))
+
+
+def set_contact_optout(conn: sqlite3.Connection, contact_id: int) -> None:
+    conn.execute("UPDATE contacts SET do_not_contact = 1, updated_at = ? WHERE id = ?", (_now(), contact_id))
+
+
+def contact_messages(conn: sqlite3.Connection, contact_id: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM outreach_messages WHERE contact_id = ? ORDER BY id", (contact_id,)).fetchall()
+
+
+def add_outreach_message(conn: sqlite3.Connection, contact_id: int, channel: str, kind: str = "",
+                         job_id: int | None = None, sent_at: str | None = None) -> int:
+    """Registra uma mensagem que você enviou. Retorna o número da tentativa."""
+    with transaction(conn):
+        attempt = conn.execute("SELECT COUNT(*) FROM outreach_messages WHERE contact_id = ?",
+                               (contact_id,)).fetchone()[0] + 1
+        conn.execute(
+            """INSERT INTO outreach_messages (contact_id, job_id, channel, kind, attempt, sent_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (contact_id, job_id, channel, kind, attempt, sent_at or _now()),
+        )
+        conn.execute("UPDATE contacts SET status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END, "
+                     "updated_at = ? WHERE id = ?", (_now(), contact_id))
+    return attempt
+
+
+def mark_replied(conn: sqlite3.Connection, contact_id: int) -> None:
+    with transaction(conn):
+        conn.execute("UPDATE outreach_messages SET replied_at = ? WHERE id = (SELECT MAX(id) FROM outreach_messages "
+                     "WHERE contact_id = ?) AND replied_at IS NULL", (_now(), contact_id))
+        conn.execute("UPDATE contacts SET status = 'replied', updated_at = ? WHERE id = ?", (_now(), contact_id))
+
+
+def count_first_messages(conn: sqlite3.Connection, start: str, end: str) -> int:
+    """Abordagens novas (primeira mensagem para a pessoa) entre start (inclusive) e end (exclusive)."""
+    return conn.execute("SELECT COUNT(*) FROM outreach_messages WHERE attempt = 1 AND sent_at >= ? AND sent_at < ?",
+                        (start, end)).fetchone()[0]

@@ -155,3 +155,30 @@ def test_term_inside_another_word_is_not_supported(term):
 
 def test_long_term_glued_by_the_pdf_is_still_supported():
     assert unsupported_terms("Pipelines com Apache Kafka.", "Implementou fluxos comApache Kafka.") == []
+
+
+def test_english_pronoun_i_is_not_a_name():
+    facts = "Built Kafka pipelines with Python."
+    assert unsupported_terms("At the lab I built Kafka pipelines, and I used Python.", facts) == []
+    assert unsupported_terms("At the lab I used Kubernetes.", facts) == ["Kubernetes"]
+
+
+def test_number_with_thousands_separator_from_the_facts_is_supported():
+    facts = "O sistema atende cerca de 1.000 usuários."
+    assert unsupported_terms("O sistema que fiz atende cerca de 1.000 usuários.", facts) == []
+    assert unsupported_terms("Atende 2.000 usuários.", facts) == ["número 2.000"]
+
+
+def test_number_made_of_pieces_of_other_numbers_is_not_supported():
+    # "2.000" não vale por causa de "2 turnos" e do "000" de "1.000": o número é conferido inteiro.
+    facts = "O sistema atende cerca de 1.000 usuários em 2 turnos."
+    assert unsupported_terms("Atende 2.000 usuários.", facts) == ["número 2.000"]
+    letter = _tailored(letter="O sistema atende 2.000 usuários.")
+    problems = verify(letter, f"{FACTS}\n{facts}", _job(description="Buscamos estagiário com Python."))
+    assert any("2.000" in p for p in problems)
+
+
+def test_same_number_with_another_thousands_separator_is_supported():
+    facts = "O sistema atende cerca de 1.000 usuários."
+    assert unsupported_terms("The system serves about 1,000 users.", facts) == []
+    assert verify(_tailored(letter="The system serves about 1,000 users."), f"{FACTS}\n{facts}", _job()) == []

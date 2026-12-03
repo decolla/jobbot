@@ -9,8 +9,19 @@ personal:
   linkedin: "https://www.linkedin.com/in/seu-usuario"
   github: "https://github.com/seu-usuario"
   portfolio: ""
+  country: BR  # onde você mora (código ISO de duas letras): país padrão nos formulários
 
 objective: "Estágio ou vaga júnior em desenvolvimento de software."
+# Área de atuação, usada nos textos para o Claude: tecnologia, marketing, finanças, saúde, direito...
+area: tecnologia
+# Cargos que você busca e outros nomes deles. Citados no título, a vaga passa pelo filtro de palavras-chave.
+target_roles: []      # ex.: ["Analista de Dados", "Desenvolvedor Backend"]
+role_synonyms: []     # ex.: ["Data Analyst", "Backend Developer"]
+# Tipos de contrato que você aceita: estagio, clt, pj, temporario, freelance. Vazio aceita todos.
+# Só o tipo escrito no título descarta a vaga; o da descrição o Claude avalia.
+contract_types: []
+# Empresas que você quer acompanhar. Com careers_url, `jobbot company add` detecta o sistema de vagas delas.
+target_companies: []  # ex.: [{name: "Acme", careers_url: "https://acme.com/carreiras"}]
 
 education:
   - course: "Bacharelado em Ciência da Computação"
@@ -18,6 +29,7 @@ education:
     status: "cursando"
     expected_graduation: "2028-12"
 
+# Níveis aceitos: estagio, trainee, junior, pleno, senior, lider. Quem busca junior também aceita trainee.
 seniority: [estagio, junior]
 stack: [Python, JavaScript, SQL, Git]
 languages: ["Português (nativo)", "Inglês (intermediário)"]
@@ -27,6 +39,14 @@ locations:
   remote: true
   hybrid: true
   onsite: false
+  # Países em que você pode trabalhar (códigos ISO). Vaga em outro país, inclusive remota, é descartada.
+  # Raio em km não existe: liste as cidades próximas que aceita em `cities`.
+  countries: [BR]
+  # Cidades para onde aceita se mudar e a partir de quando (AAAA-MM). Antes da data, estágio presencial
+  # nelas é descartado; os outros níveis passam (a data de início fica para você e o Claude avaliarem).
+  relocation:
+    after: ""
+    cities: []
 
 # Nunca é enviada automaticamente: pergunta sobre salário sempre para e pede sua decisão.
 salary_range:
@@ -51,6 +71,9 @@ facts: []
 
 # Usada apenas em respostas logísticas, quando você ligar auto_reply em settings.yaml.
 availability: "Segunda a sexta, das 14h às 18h"
+
+# Horas por semana para o plano de melhoria (jobbot gaps). Opcional.
+# weekly_hours: 6
 
 # Respostas que você decidiu dar sempre. Sem isto, perguntas sensíveis obrigatórias param a candidatura.
 # "match" é um trecho da pergunta (sem diferença de acentos e maiúsculas); "answer" precisa ser igual a uma

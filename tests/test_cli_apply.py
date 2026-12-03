@@ -218,3 +218,38 @@ def test_status_shows_counts_and_pending_actions(project, conn, capsys):
     out = capsys.readouterr().out
     assert "blocked: 1" in out
     assert "Teste técnico" in out and "2026-11-10" in out
+
+
+class _MissingChromium:
+    """Playwright sem o Chromium instalado: o launch falha como no `playwright install` esquecido."""
+
+    stopped = False
+
+    def start(self):
+        return self
+
+    @property
+    def chromium(self):
+        return self
+
+    def launch_persistent_context(self, *args, **kwargs):
+        from playwright.sync_api import Error
+
+        raise Error("BrowserType.launch_persistent_context: Executable doesn't exist")
+
+    def stop(self):
+        _MissingChromium.stopped = True
+
+
+def test_add_without_chromium_prepares_pack_with_original_resume(project, conn, capsys, monkeypatch):
+    from jobbot.apply import form_filler
+
+    monkeypatch.setattr(form_filler, "sync_playwright", lambda: _MissingChromium())
+    monkeypatch.setattr(manual, "read_clipboard", lambda: PAGE_TEXT)
+    monkeypatch.setattr(pipeline, "build_llm", lambda settings: _llm())
+    assert main(["add", TRACKED_URL]) == 0
+    assert "pacote.md" in capsys.readouterr().out
+    assert _application(conn)["status"] == "ready_manual"
+    warnings = [row["message"] for row in conn.execute("SELECT message FROM logs WHERE component = 'cv'")]
+    assert any("Executable doesn't exist" in message for message in warnings)
+    assert _MissingChromium.stopped

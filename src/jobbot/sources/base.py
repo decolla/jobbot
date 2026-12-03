@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import random
+import re
 import time
 from abc import ABC, abstractmethod
 from typing import Callable
@@ -74,22 +75,35 @@ class PoliteClient:
         crawl_delay = float(robots.crawl_delay(USER_AGENT) or 0)
         self._sleep(random.uniform(max(self._min_delay, crawl_delay), max(self._max_delay, crawl_delay)))
 
-    def get(self, url: str) -> httpx.Response:
+    def get(self, url: str, params: dict | None = None) -> httpx.Response:
+        return self._request("GET", url, params=params)
+
+    def post_json(self, url: str, payload: dict) -> httpx.Response:
+        """Para APIs de busca que só aceitam POST (Jooble). Mesmas regras do GET: robots.txt e intervalo."""
+        return self._request("POST", url, json=payload)
+
+    def _request(self, method: str, url: str, **kwargs) -> httpx.Response:
         host = urlsplit(url).netloc
         robots = self._robots_for(url)
         if not robots.can_fetch(USER_AGENT, url):
             raise BlockedByRobots(f"robots.txt não permite acessar {url}")
         self._wait(host, robots)
         self._visited_hosts.add(host)
-        response = self._client.get(url)
+        response = self._client.request(method, url, **kwargs)
         if response.status_code in BLOCKING_STATUS:
             raise SourceBlocked(f"{host} respondeu HTTP {response.status_code}")
         response.raise_for_status()
         return response
 
 
+# Tag cortada no fim ("</h2", "<stro"): descrições truncadas pela fonte. Desde o Python 3.13.4 o html.parser
+# devolve esse resto como texto.
+TRUNCATED_TAG = re.compile(r"<[/!]?[a-zA-Z][^<>]*$")
+
+
 def html_to_text(markup: str) -> str:
-    text = BeautifulSoup(html.unescape(markup or ""), "html.parser").get_text("\n", strip=True)
+    unescaped = TRUNCATED_TAG.sub("", html.unescape(markup or ""))
+    text = BeautifulSoup(unescaped, "html.parser").get_text("\n", strip=True)
     return text.replace("\xa0", " ")
 
 

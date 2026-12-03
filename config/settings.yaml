@@ -25,6 +25,28 @@ sources:
   lever:
     enabled: true
     companies: [neon, ciandt]
+  # Workable e Recruitee: o nome da conta está na URL de vagas (apply.workable.com/<conta>, <empresa>.recruitee.com).
+  # `jobbot company add <url>` descobre e acrescenta sozinho. A candidatura fica para você enviar.
+  workable:
+    enabled: false
+    accounts: []
+  recruitee:
+    enabled: false
+    companies: []
+  # Vagas remotas pela API pública do Himalayas (termos: uso pessoal permitido, citar a fonte, candidatar pelo
+  # link da API). country filtra vagas abertas a quem mora nesse país, incluindo as "worldwide".
+  himalayas:
+    enabled: false
+    country: BR
+    queries: ["software engineer", "data engineer"]
+    max_pages: 2
+  # Agregador com vagas locais. Precisa de JOOBLE_API_KEY no .env, pedida no domínio do país (host). Em 2026-12,
+  # uma chave de jooble.org trouxe só vagas dos EUA e recebeu 403 em br.jooble.org.
+  jooble:
+    enabled: false
+    host: br.jooble.org
+    queries:
+      - {keywords: "estágio desenvolvedor", location: "Uberlândia"}
   programathor:
     enabled: true
     max_pages: 3
@@ -65,3 +87,13 @@ followups:
   enabled: true
   after_days: 7
   max_attempts: 2
+
+# Networking (jobbot outreach). Quem envia é você; o jobbot conta, lembra do follow-up e avisa do limite.
+outreach:
+  weekly_limit: 5  # pessoas novas por semana (segunda a domingo)
+  followup_after_days: 6
+  max_messages: 2  # por pessoa, sem resposta; depois para
+
+coach:
+  weekly_day: null  # 0 = segunda ... 6 = domingo: o run-daily gera e envia o relatório da semana nesse dia
+  trainee_months: [8, 9, 10]  # quando a inscrição de trainee costuma abrir (no ano anterior ao programa)

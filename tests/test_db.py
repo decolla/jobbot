@@ -152,3 +152,149 @@ def test_connect_is_idempotent(tmp_path):
     connection = db.connect(path)
     assert connection.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
     connection.close()
+
+
+# Formato do banco antes das colunas evaluation_json e completed_at, sem versão de schema.
+OLD_SCHEMA = """
+CREATE TABLE jobs (id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, url TEXT NOT NULL, title TEXT NOT NULL,
+    company TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', modality TEXT NOT NULL DEFAULT 'unknown',
+    description TEXT NOT NULL DEFAULT '', posted_at TEXT, source TEXT NOT NULL, apply_path TEXT NOT NULL DEFAULT 'form',
+    status TEXT NOT NULL DEFAULT 'new', score INTEGER, score_reason TEXT, first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL);
+CREATE TABLE applications (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL UNIQUE REFERENCES jobs(id),
+    status TEXT NOT NULL, mode TEXT NOT NULL, reason TEXT, cover_letter TEXT, plan_json TEXT, submitted_at TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE action_items (id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL REFERENCES applications(id),
+    kind TEXT NOT NULL, title TEXT NOT NULL, link TEXT, due_date TEXT, prep_path TEXT,
+    status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL);
+INSERT INTO jobs (hash, url, title, company, source, status, score, first_seen_at, last_seen_at)
+    VALUES ('h1', 'https://a.io/1', 'Estágio Dev', 'Acme', 'lever', 'scored', 88, '2026-01-01', '2026-01-01');
+INSERT INTO applications (job_id, status, mode, created_at, updated_at)
+    VALUES (1, 'submitted', 'manual', '2026-01-02', '2026-01-02');
+INSERT INTO action_items (application_id, kind, title, created_at) VALUES (1, 'interview', 'Entrevista', '2026-01-03');
+"""
+
+
+def _old_database(path):
+    old = sqlite3.connect(path)
+    old.executescript(OLD_SCHEMA)
+    old.close()
+
+
+def _columns(conn, table):
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def test_new_database_starts_at_latest_schema_version(tmp_path):
+    conn = db.connect(tmp_path / "jobbot.db")
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    conn.close()
+
+
+def test_old_database_is_migrated_without_losing_data(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert "evaluation_json" in _columns(conn, "jobs") and "completed_at" in _columns(conn, "action_items")
+    job = db.get_job(conn, 1)
+    assert (job["title"], job["status"], job["score"]) == ("Estágio Dev", "scored", 88)
+    assert db.get_application(conn, 1)["status"] == "submitted"
+    assert conn.execute("SELECT title FROM action_items").fetchone()[0] == "Entrevista"
+    conn.close()
+
+
+def test_existing_database_is_backed_up_before_migrating(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    db.connect(path).close()
+    backups = list(tmp_path.glob("jobbot.db.bak-v0-*"))
+    assert len(backups) == 1
+    copy = sqlite3.connect(backups[0])
+    assert copy.execute("SELECT title FROM jobs").fetchone()[0] == "Estágio Dev"
+    assert copy.execute("PRAGMA user_version").fetchone()[0] == 0
+    copy.close()
+
+
+def test_up_to_date_database_is_not_backed_up_again(tmp_path):
+    path = tmp_path / "jobbot.db"
+    db.connect(path).close()
+    db.connect(path).close()
+    assert not list(tmp_path.glob("*.bak-*"))
+
+
+def test_failed_migration_rolls_back_and_keeps_version(tmp_path, monkeypatch):
+    path = tmp_path / "jobbot.db"
+    db.connect(path).close()
+    broken = (db.SCHEMA_VERSION + 1, ["CREATE TABLE novidade (id INTEGER PRIMARY KEY)", "INSERT INTO inexistente VALUES (1)"])
+    monkeypatch.setattr(db, "MIGRATIONS", [*db.MIGRATIONS, broken])
+    monkeypatch.setattr(db, "SCHEMA_VERSION", db.SCHEMA_VERSION + 1)
+    with pytest.raises(sqlite3.OperationalError):
+        db.connect(path)
+    monkeypatch.undo()
+    conn = db.connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert "novidade" not in {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    conn.close()
+
+
+def test_database_from_newer_jobbot_is_refused(tmp_path):
+    path = tmp_path / "jobbot.db"
+    db.connect(path).close()
+    newer = sqlite3.connect(path)
+    newer.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 1}")
+    newer.close()
+    with pytest.raises(db.SchemaError, match="mais nova"):
+        db.connect(path)
+
+
+def test_companies_table_arrives_by_migration_on_old_databases(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert {"name", "careers_url", "ats", "slug", "monitored", "note", "added_at"} <= _columns(conn, "companies")
+    conn.close()
+
+
+def test_add_company_and_list_monitored_slugs_by_ats(conn):
+    db.add_company(conn, "iFood", "https://carreiras.ifood.com.br/", "greenhouse", "ifoodcarreiras", True)
+    db.add_company(conn, "Nubank", "https://nu.com/pt/carreiras", "ashby", "nubank", False, note="robots.txt")
+    db.add_company(conn, "Hugging Face", "", "workable", "huggingface", True)
+    assert db.monitored_companies(conn) == {"greenhouse": ["ifoodcarreiras"], "workable": ["huggingface"]}
+    assert [row["name"] for row in db.list_companies(conn)] == ["Hugging Face", "iFood", "Nubank"]
+
+
+def test_same_company_is_not_added_twice(conn):
+    first, created = db.add_company(conn, "iFood", "", "greenhouse", "ifoodcarreiras", True)
+    second, again = db.add_company(conn, "IFOOD", "", "greenhouse", "ifoodcarreiras", True)
+    assert (second, created, again) == (first, True, False)
+
+
+def test_same_board_under_another_name_is_not_added_twice(conn):
+    first, _ = db.add_company(conn, "iFood", "", "greenhouse", "ifoodcarreiras", True)
+    assert db.add_company(conn, "iFood Carreiras", "", "greenhouse", "ifoodcarreiras", True) == (first, False)
+
+
+def test_remove_company(conn):
+    company_id, _ = db.add_company(conn, "iFood", "", "greenhouse", "ifoodcarreiras", True)
+    assert db.remove_company(conn, company_id) is True
+    assert db.remove_company(conn, company_id) is False
+    assert db.monitored_companies(conn) == {}
+
+
+def test_improvement_items_table_arrives_by_migration_on_old_databases(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert {"kind", "title", "title_key", "gaps_json", "detail_json", "status", "link", "created_at", "started_at",
+            "done_at"} <= _columns(conn, "improvement_items")
+    conn.close()
+
+
+def test_contact_tables_arrive_by_migration_on_old_databases(tmp_path):
+    path = tmp_path / "jobbot.db"
+    _old_database(path)
+    conn = db.connect(path)
+    assert {"name", "company", "relation", "email", "status", "do_not_contact"} <= _columns(conn, "contacts")
+    assert {"contact_id", "job_id", "channel", "attempt", "sent_at", "replied_at"} <= _columns(conn, "outreach_messages")
+    conn.close()
