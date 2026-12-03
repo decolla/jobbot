@@ -40,8 +40,8 @@ sources:
     country: BR
     queries: ["software engineer", "data engineer"]
     max_pages: 2
-  # Agregador com vagas locais. Precisa de JOOBLE_API_KEY no .env (grátis em jooble.org/api/about).
-  # Não foi testado contra a API real.
+  # Agregador com vagas locais. Precisa de JOOBLE_API_KEY no .env, pedida no domínio do país (host). Em 2026-12,
+  # uma chave de jooble.org trouxe só vagas dos EUA e recebeu 403 em br.jooble.org.
   jooble:
     enabled: false
     host: br.jooble.org

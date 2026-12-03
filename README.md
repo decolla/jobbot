@@ -545,8 +545,9 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
   o relatório avisa, e o parser precisa de ajuste com um e-mail real.
 - A classificação de e-mails por regras cobre frases comuns em português e inglês. O resto vai ao Claude.
 - Workable, Recruitee e Himalayas foram testados contra respostas reais salvas em 2026-12. O Jooble só com o
-  formato da documentação: em 2026-12 uma chave real de jooble.org respondeu sem vagas (é do mercado dos EUA) e
-  recebeu 403 em br.jooble.org; com chave do Brasil, ainda não testado. Nessas quatro fontes a candidatura é sempre manual: o preenchimento
+  formato da documentação: em 2026-12 uma chave real de jooble.org trouxe vagas dos EUA ("developer" em New York)
+  e nenhuma para buscas no Brasil, e recebeu 403 em br.jooble.org. O cadastro pede telefone; uma chave que
+  funcione em br.jooble.org ainda não foi obtida nem testada. Nessas quatro fontes a candidatura é sempre manual: o preenchimento
   automático só foi testado com Greenhouse e Lever.
 - A detecção de ATS lê o HTML da página. Páginas que carregam as vagas por JavaScript ou bloqueiam robôs (403)
   ficam como "portal próprio" ou dão erro.
