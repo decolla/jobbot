@@ -2,7 +2,8 @@
 
 Agrega vagas de muitos sites, inclusive locais. A listagem traz só um resumo e o link da página do Jooble, que
 o robots.txt deles não deixa visitar: a descrição fica no resumo e a candidatura é sempre do usuário.
-Formato tirado da documentação; não foi testado contra a API real (precisa de chave).
+A chave vale só para o domínio (país) em que foi pedida: a de jooble.org traz vagas dos EUA e recebe 403 em
+br.jooble.org. Formato tirado da documentação; resposta com vagas ainda não testada contra a API real.
 """
 
 from __future__ import annotations
@@ -44,7 +45,8 @@ class JoobleSource(Source):
         key = load_env().get("JOOBLE_API_KEY", "")
         if not key:
             raise SourceError("jooble: falta JOOBLE_API_KEY no .env (chave grátis em https://jooble.org/api/about)")
-        url = API_URL.format(getattr(self.config, "host", "br.jooble.org"), key)
+        host = getattr(self.config, "host", "br.jooble.org")
+        url = API_URL.format(host, key)
         jobs: list[Job] = []
         for query in getattr(self.config, "queries", []):
             try:
@@ -53,7 +55,9 @@ class JoobleSource(Source):
             except BlockedByRobots:
                 raise SourceError("jooble: o robots.txt não permite acessar a API") from None
             except SourceBlocked as exc:
-                raise SourceError(f"jooble: {exc}") from None
+                hint = (f": a chave não vale para {host}. Cada país do Jooble tem a sua chave; peça a do país em "
+                        f"https://{host}/api/about") if "HTTP 403" in str(exc) else ""
+                raise SourceError(f"jooble: {exc}{hint}") from None
             except httpx.HTTPStatusError as exc:
                 raise SourceError(f"jooble: a API respondeu HTTP {exc.response.status_code} "
                                   "(confira JOOBLE_API_KEY)") from None

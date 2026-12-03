@@ -306,7 +306,7 @@ relação, como "recrutador(a)"), nem para os relatórios, nem para os eventos, 
 | Greenhouse e Lever | ligadas | APIs públicas das páginas de carreira. Empresas em `boards`/`companies` ou por `jobbot company add`. |
 | Workable e Recruitee | desligadas | APIs públicas das páginas de carreira. Empresas em `accounts`/`companies` ou por `jobbot company add`. Candidatura fica para você enviar. |
 | Himalayas | desligada | API pública de vagas remotas, filtrada pelo país em que você mora. Termos (conferidos em 2026-12): uso pessoal permitido, citar a fonte (a descrição começa com ela), candidatar pelo link da API, descartar vagas expiradas. |
-| Jooble | desligada | REST API com chave grátis (`JOOBLE_API_KEY` no `.env`). Agrega vagas locais. Só o resumo da vaga; candidatura sua. |
+| Jooble | desligada | REST API com chave grátis (`JOOBLE_API_KEY` no `.env`), pedida em https://br.jooble.org/api/about: cada país tem a sua chave, e a de jooble.org só traz vagas dos EUA. Agrega vagas locais. Só o resumo da vaga; candidatura sua. |
 | Programathor | ligada | Páginas públicas. A candidatura exige login, então fica para você enviar. |
 | Gupy | desligada | Os termos de uso proíbem agregar ou copiar partes da plataforma. |
 | Vagas.com | desligada | Os termos de uso proíbem reproduzir o conteúdo. |
@@ -495,7 +495,8 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
   o relatório avisa, e o parser precisa de ajuste com um e-mail real.
 - A classificação de e-mails por regras cobre frases comuns em português e inglês. O resto vai ao Claude.
 - Workable, Recruitee e Himalayas foram testados contra respostas reais salvas em 2026-12. O Jooble só com o
-  formato da documentação, sem chave real. Nessas quatro fontes a candidatura é sempre manual: o preenchimento
+  formato da documentação: em 2026-12 uma chave real de jooble.org respondeu sem vagas (é do mercado dos EUA) e
+  recebeu 403 em br.jooble.org; com chave do Brasil, ainda não testado. Nessas quatro fontes a candidatura é sempre manual: o preenchimento
   automático só foi testado com Greenhouse e Lever.
 - A detecção de ATS lê o HTML da página. Páginas que carregam as vagas por JavaScript ou bloqueiam robôs (403)
   ficam como "portal próprio" ou dão erro.

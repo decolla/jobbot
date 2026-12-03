@@ -218,3 +218,11 @@ def test_jooble_respects_robots_without_leaking_the_key(monkeypatch):
     with pytest.raises(SourceError) as error:
         source.fetch_jobs()
     assert "robots.txt" in str(error.value) and "chave-secreta-123" not in str(error.value)
+
+
+def test_jooble_403_explains_that_each_country_has_its_own_key(monkeypatch):
+    source = _jooble(lambda request: httpx.Response(403), monkeypatch, host="br.jooble.org")
+    with pytest.raises(SourceError) as error:
+        source.fetch_jobs()
+    assert "https://br.jooble.org/api/about" in str(error.value)
+    assert "chave-secreta-123" not in str(error.value)
