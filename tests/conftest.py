@@ -18,6 +18,15 @@ def write_docx(path: Path, *paragraphs: str) -> None:
         z.writestr("word/document.xml", xml)
 
 
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path_factory, monkeypatch):
+    """Nenhum teste lê o .env, o settings.local.yaml ou o banco de quem roda os testes."""
+    monkeypatch.setenv("JOBBOT_HOME", str(tmp_path_factory.mktemp("home")))
+    for name in ("IMAP_USER", "IMAP_PASSWORD", "SMTP_USER", "SMTP_PASSWORD", "NOTIFY_EMAIL_TO",
+                 "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "JOOBLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def project(tmp_path, monkeypatch) -> Path:
     """Projeto completo em pasta temporária, com os arquivos de exemplo do repositório."""
