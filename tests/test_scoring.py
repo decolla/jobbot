@@ -282,3 +282,17 @@ def test_writing_prompts_do_not_assume_a_student(module):
 
     system = importlib.import_module(module).SYSTEM.lower()
     assert "estudante" not in system and "estágio ou vaga júnior" not in system
+
+
+def test_filtered_job_that_no_longer_passes_the_rules_is_discarded_without_claude(conn, project):
+    job_id, _ = db.upsert_job(conn, _job())
+    db.set_job_status(conn, job_id, "filtered")  # passou pelas regras de antes
+    path = project / "config" / "profile.yaml"
+    profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    profile["keywords"]["negative"] = ["desenvolvedor"]  # o perfil mudou depois
+    path.write_text(yaml.safe_dump(profile, allow_unicode=True), encoding="utf-8")
+    llm = FakeLLM()
+    summary = _run(conn, project, llm)
+    row = db.get_job(conn, job_id)
+    assert (row["status"], summary.discarded, llm.prompts) == ("discarded", 1, [])
+    assert "desenvolvedor" in row["score_reason"]
