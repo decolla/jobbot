@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-953%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-956%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
