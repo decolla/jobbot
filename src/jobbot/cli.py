@@ -13,9 +13,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from jobbot import db, facts, gaps, outreach, pipeline, presence
+from jobbot import db, facts, gaps, interview, outreach, pipeline, presence
 from jobbot.actions.followup import plan_followups
-from jobbot.actions.stories import build_stories, write_stories
+from jobbot.actions.stories import build_stories, stories_path, write_stories
 from jobbot.apply.text_tailor import build_facts
 from jobbot.apply import manual
 from jobbot.apply.base import Applier, ApplySummary, mark_done, recover_interrupted, reject_application
@@ -561,6 +561,45 @@ def cmd_stories(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_interview(args: argparse.Namespace) -> int:
+    root = project_root()
+    settings = load_settings(root)
+    profile = load_profile(root)
+    conn = open_db(root)
+    try:
+        row = db.get_job(conn, args.job_id)
+        if row is None:
+            print(f"[ERRO] não existe a vaga #{args.job_id}", file=sys.stderr)
+            return 1
+        job = Job.from_row(row)
+        evaluation = json.loads(row["evaluation_json"] or "{}")
+        plan = [item for item in db.list_improvements(conn) if item["status"] != "dropped"]
+        careers_url = _careers_url(conn, profile, job.company)
+    finally:
+        conn.close()
+    bank = stories_path(root)
+    stories = interview.story_titles(bank.read_text(encoding="utf-8")) if bank.exists() else []
+    result = None
+    if args.no_llm:
+        pass
+    elif not job.description.strip():
+        print(f"[AVISO] a vaga #{args.job_id} está sem descrição: o relatório sai sem as perguntas do Claude.")
+    else:
+        try:
+            result = interview.build_prep(job, _document_facts(root, profile), stories, profile.area,
+                                          pipeline.build_llm(settings), settings.llm.writing_model)
+        except LLMError as exc:
+            print(f"[FALHA] Claude: {exc} (o relatório sai sem as perguntas)")
+    text = interview.render(job, args.job_id, result, interview.gap_items(evaluation), evaluation.get("gaps") or [],
+                            plan, stories, careers_url, date.today())
+    path = interview.write_report(root, args.job_id, text)
+    if result is not None:
+        print(f"{len(result.questions)} pergunta(s) provável(is), {len(result.ask_back)} para você fazer"
+              + (f" | {len(result.dropped)} descartada(s) pela conferência" if result.dropped else ""))
+    print(f"Relatório: {path}")
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     root = project_root()
     path, summary = _write_report(root, load_settings(root))
@@ -806,6 +845,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("report", help="gera o relatório do dia em reports/").set_defaults(func=cmd_report)
     commands.add_parser("stories", help="gera suas histórias para entrevista a partir dos documentos").set_defaults(
         func=cmd_stories)
+    interview_parser = commands.add_parser("interview", help="preparação para a entrevista de uma vaga")
+    interview_parser.add_argument("job_id", type=int)
+    interview_parser.add_argument("--no-llm", action="store_true", help="só lacunas, pesquisa e guia, sem o Claude")
+    interview_parser.set_defaults(func=cmd_interview)
     commands.add_parser("run-daily", help="busca, pontua, candidata, acompanha e gera o relatório").set_defaults(
         func=cmd_run_daily
     )
