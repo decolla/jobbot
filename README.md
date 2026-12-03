@@ -10,7 +10,7 @@
   <img alt="uv" src="https://img.shields.io/badge/uv-gerenciador-DE5FE9">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-navegador-2EAD33?logo=playwright&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
-  <img alt="Testes" src="https://img.shields.io/badge/testes-912%20passando-brightgreen">
+  <img alt="Testes" src="https://img.shields.io/badge/testes-953%20passando-brightgreen">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue">
 </p>
 
@@ -299,6 +299,54 @@ e-mail público ou dado pela pessoa. Nome e e-mail ficam só no banco: não vão
 relação, como "recrutador(a)"), nem para os relatórios, nem para os eventos, que guardam o número do contato.
 `contact delete` apaga de fato.
 
+## Preparação para entrevista
+
+```bash
+uv run jobbot interview 12            # reports/entrevista/12.md
+uv run jobbot interview 12 --no-llm   # só o que não usa o Claude
+```
+
+- **Perguntas prováveis**, técnicas e comportamentais. Cada uma cita o trecho da vaga que a motiva, diz o que uma
+  boa resposta cobre e traz o seu exemplo na primeira pessoa, com os trechos dos seus documentos que o sustentam.
+  O exemplo é conferido só contra os seus documentos: a tecnologia que só aparece na vaga não sustenta "eu usei".
+  Sem fato que responda, o relatório diz para falar o que você sabe e como aprenderia.
+- **O que a vaga pede e você não tem**, da avaliação guardada: requisito, importância, o que você tem de mais
+  próximo e o item do plano de melhoria que cobre a lacuna.
+- **Suas histórias** (`jobbot stories`), **perguntas para você fazer**, **pesquisa da empresa** em links públicos
+  que você abre (o jobbot não visita nenhum), **como se portar** e **salário**: só onde pesquisar faixas, porque
+  pretensão é decisão sua.
+
+É treino: testes e avaliações da empresa são seus, e o jobbot não os resolve.
+
+## Coach semanal
+
+```bash
+uv run jobbot coach                   # reports/semana-AAAA-WW.md
+```
+
+Sem o Claude, junta o que o jobbot já guarda:
+
+- a recomendação da semana, tirada dos números e nesta ordem:
+  1. muitas candidaturas sem resposta;
+  2. entrevistas sem proposta;
+  3. nenhuma vaga acima do mínimo (aí o gargalo é o encaixe, e o relatório mostra o motivo de descarte mais comum);
+  4. abordagens que sobram na semana;
+- a divisão das suas `weekly_hours`;
+- as 5 melhores vagas abertas;
+- os descartes da semana por tipo;
+- abordagens: limite, follow-ups vencidos, contatos sem mensagem e vagas sem contato;
+- as pendências;
+- a tarefa do plano;
+- o ponto mais grave da auditoria do currículo;
+- o funil.
+
+Com a formatura prevista no perfil e `junior` ou `trainee` em `seniority`, aparece o calendário de trainee: os
+programas que começam depois da formatura costumam abrir inscrição no ano anterior, nos meses de
+`coach.trainee_months` (padrão: agosto a outubro). Confira cada programa.
+
+`coach.weekly_day` (0 = segunda ... 6 = domingo) faz o `run-daily` gerar o relatório nesse dia e mandar o resumo
+pelas notificações ligadas.
+
 ## Fontes
 
 | Fonte | Padrão | Como |
@@ -471,6 +519,8 @@ Os arquivos de exemplo ficam em `src/jobbot/scheduler/`. Nada é agendado sem vo
 | `jobbot plan list` / `start` / `done <id> [--link L]` / `drop` / `scaffold <id> <pasta>` | Acompanha o plano de melhoria |
 | `jobbot contact add "<nome>"` / `list` / `optout <id>` / `delete <id>` | Pessoas para networking (só no banco) |
 | `jobbot outreach draft <vaga> [--contact C]` / `sent <c> --channel` / `replied <c>` / `due` | Abordagens e cadência |
+| `jobbot interview <vaga> [--no-llm]` | Preparação para entrevista em `reports/entrevista/<vaga>.md` |
+| `jobbot coach` | Relatório da semana em `reports/semana-AAAA-WW.md` |
 | `jobbot run-daily` | Tudo em sequência |
 
 ## Auditoria
@@ -509,6 +559,10 @@ sqlite3 data/jobbot.db "SELECT created_at, kind, payload_json FROM events WHERE 
 - As lacunas dependem das avaliações do Claude (`jobbot score`): com poucas vagas avaliadas, o peso diz pouco.
   O agrupamento de requisitos parecidos e as sugestões de projeto e curso também são do Claude; o código confere
   a forma (lacuna da lista, prazo, números, trechos citados), não a qualidade da ideia.
+- As perguntas de entrevista são palpites do Claude a partir da vaga, conferidos na forma (trecho da vaga,
+  exemplo sustentado pelos seus documentos), nunca comparados com entrevistas reais. Os meses de trainee são um
+  padrão (`coach.trainee_months`), não uma consulta aos programas. O coach só foi rodado com o banco de
+  desenvolvimento, não ao longo de semanas reais.
 - Os rascunhos de LinkedIn são conferidos contra os seus documentos, mas o tom e a escolha do que destacar são do
   Claude. Revise antes de usar.
 - Os países e regiões reconhecidos estão em `src/jobbot/geo.py`. Um país fora da lista não é reconhecido no local
