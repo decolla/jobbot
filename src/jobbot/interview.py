@@ -73,23 +73,30 @@ SYSTEM = (
 )
 
 
+def _data(text: str) -> str:
+    """Texto de terceiros (a vaga) não abre nem fecha nenhum bloco do prompt."""
+    for tag in ("vaga", "fatos", "historias"):
+        text = neutralize_tags(text, tag)
+    return text
+
+
 def _prompt(job: Job, facts: str, stories: list[str], area: str, problems: list[str]) -> str:
-    description = neutralize_tags(scrub_contacts(job.description[:MAX_JOB_CHARS]), "vaga")
+    description = _data(scrub_contacts(job.description[:MAX_JOB_CHARS]))
     numbered = "\n".join(f"{n}. {title}" for n, title in enumerate(stories, 1)) or "(nenhuma)"
     feedback = ""
     if problems:
         feedback = ("\n\nA tentativa anterior teve itens recusados. Refaça tudo sem acrescentar fatos:\n- "
                     + "\n- ".join(problems))
     return (
-        f"Vaga: {job.title}, na {job.company}. Área do candidato: {area}.\n"
+        f"Área do candidato: {area}.\n"
         "Escreva de 6 a 10 perguntas prováveis nesta entrevista, técnicas e comportamentais, e de 3 a 5 perguntas "
         "para o candidato fazer ao entrevistador. Em why, copie o trecho de <vaga> que motiva cada uma. Em "
         "concepts, o que uma boa resposta cobre, em termos gerais e sem falar do candidato. Em your_example, na "
         "primeira pessoa, o fato do candidato que responde à pergunta, só com <fatos>, e copie em evidence os "
         "trechos usados; se nenhum fato responde, deixe vazio. Em story, o número da história de <historias> que "
         "serve de base, ou 0.\n\n"
-        f"<vaga>\n{description}\n</vaga>\n\n<fatos>\n{facts}\n</fatos>\n\n"
-        f"<historias>\n{neutralize_tags(numbered, 'historias')}\n</historias>{feedback}"
+        f"<vaga>\nTítulo: {_data(job.title)}\nEmpresa: {_data(job.company)}\n\n{description}\n</vaga>\n\n"
+        f"<fatos>\n{facts}\n</fatos>\n\n<historias>\n{_data(numbered)}\n</historias>{feedback}"
     )
 
 

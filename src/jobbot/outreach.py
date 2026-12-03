@@ -76,27 +76,35 @@ SYSTEM = (
 )
 
 
+def _data(text: str) -> str:
+    """Texto de terceiros (vaga, cargo do contato) não abre nem fecha nenhum bloco do prompt."""
+    for tag in ("vaga", "fatos"):
+        text = neutralize_tags(text, tag)
+    return text
+
+
 def _prompt(job: Job, facts: str, profile: Profile, contact, problems: list[str]) -> str:
     if contact:
         reader = RELATION_LABELS.get(contact["relation"], "contato")
-        role = f" ({contact['role']})" if contact["role"] else ""
+        role = f" ({_data(contact['role'])})" if contact["role"] else ""
         audience = f"Quem vai ler: {reader}{role}."
     else:
         audience = "Quem vai ler ainda não está definido: cada tipo de mensagem indica o seu público."
     kinds = "; ".join(f"{kind} ({label.lower()})" for kind, (label, _) in KINDS.items())
-    description = neutralize_tags(scrub_contacts(job.description[:MAX_JOB_CHARS]), "vaga")
+    description = _data(scrub_contacts(job.description[:MAX_JOB_CHARS]))
     feedback = ""
     if problems:
         feedback = ("\n\nA tentativa anterior teve mensagens recusadas. Refaça todas sem acrescentar fatos:\n- "
                     + "\n- ".join(problems))
     return (
-        f"Vaga: {job.title}, na {job.company}. Área do candidato: {profile.area}. {audience}\n"
+        f"Área do candidato: {profile.area}. {audience}\n"
         f"Escreva uma mensagem de cada tipo: {kinds}. A nota de convite tem até {CONNECTION_NOTE_LIMIT} caracteres; "
         "as outras, até 120 palavras. Cada mensagem parte de um ponto concreto da vaga (em hook, copie o trecho de "
         "<vaga>), liga a ele um fato do candidato (em evidence, copie os trechos de <fatos>) e termina com um pedido "
         "pequeno e claro. O pedido de conversa é sobre o time e o trabalho, não um pedido de vaga. A retomada é "
         "curta e não cobra resposta.\n\n"
-        f"<vaga>\n{description}\n</vaga>\n\n<fatos>\n{facts}\n</fatos>{feedback}"
+        f"<vaga>\nTítulo: {_data(job.title)}\nEmpresa: {_data(job.company)}\n\n{description}\n</vaga>\n\n"
+        f"<fatos>\n{facts}\n</fatos>{feedback}"
     )
 
 
